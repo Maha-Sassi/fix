@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter, Navigate, type RouteObject } from "react-router-dom";
 import App from "../App";
 import LoginPage from "../pages/LoginPage";
 import SigningInPage from "../pages/SigningInPage";
@@ -24,9 +24,22 @@ import UserDevicesPage from "../pages/devices/UserDevicesPage";
 import ApiClientsPage from "../pages/apiClients/ApiClientsPage";
 import LocationPage from "../pages/general/LocationPage";
 import DepartmentsPage from "../pages/general/DepartmentsPage";
+import EpsasPage from "../pages/general/EpsasPage";
+import BanksPage from "../pages/setup/finance/BanksPage";
+import BankGeneralsPage from "../pages/setup/finance/BankGeneralsPage";
+import BankSerialChecksPage from "../pages/setup/finance/BankSerialChecksPage";
+import ChartGroupsPage from "../pages/setup/finance/ChartGroupsPage";
+import ChartOfAccountsPage from "../pages/setup/finance/ChartOfAccountsPage";
+import AccountMappingsPage from "../pages/setup/finance/AccountMappingsPage";
+import TimeSheetCodesPage from "../pages/setup/hr/TimeSheetCodesPage";
+import HolidaysPage from "../pages/setup/hr/HolidaysPage";
+import AFEsPage from "../pages/afe/AFEsPage";
+import HumanResourcesPage from "../pages/hr/HumanResourcesPage";
+import HumanResourcesModulePage from "../pages/hr/HumanResourcesModulePage";
+import TimesheetsPage from "../pages/hr/TimesheetsPage";
 import { PermissionGuard } from "../auth/PermissionGuard";
 
-export const router = createBrowserRouter([
+const routes: RouteObject[] = [
   {
     path: "/",
     element: <App />,
@@ -171,10 +184,55 @@ export const router = createBrowserRouter([
           </PermissionGuard>
         )
       },
+      { path: "setup/finance/banks", element: <BanksPage /> },
+      { path: "setup/finance/bank-generals", element: <BankGeneralsPage /> },
+      { path: "setup/finance/bank-serial-checks", element: <BankSerialChecksPage /> },
+      { path: "setup/finance/chart-groups", element: <ChartGroupsPage /> },
+      { path: "setup/finance/chart-of-accounts", element: <ChartOfAccountsPage /> },
+      { path: "setup/finance/account-mappings", element: <AccountMappingsPage /> },
+      { path: "setup/hr/time-sheet-codes", element: <TimeSheetCodesPage /> },
+      { path: "setup/hr/holidays", element: <HolidaysPage /> },
+      { path: "afe/afes", element: <AFEsPage /> },
+      { path: "human-resources", element: <HumanResourcesPage /> },
+      {
+        path: "human-resources/onboarding",
+        element: <HumanResourcesModulePage title="Onboarding" />
+      },
+      {
+        path: "human-resources/timesheets-attendance",
+        element: <HumanResourcesModulePage title="Timesheets & Attendance" />
+      },
+      {
+        path: "human-resources/timesheets-attendance/timesheets",
+        element: <TimesheetsPage />
+      },
+      {
+        path: "human-resources/leave-management",
+        element: <HumanResourcesModulePage title="Leave Management" />
+      },
+      {
+        path: "human-resources/compensation-benefits",
+        element: <HumanResourcesModulePage title="Compensation & Benefits" />
+      },
+      {
+        path: "human-resources/performance-management",
+        element: <HumanResourcesModulePage title="Performance Management" />
+      },
+      {
+        path: "human-resources/offboarding",
+        element: <HumanResourcesModulePage title="Offboarding" />
+      },
+      {
+        path: "human-resources/hr-analytics-reporting",
+        element: <HumanResourcesModulePage title="HR Analytics & Reporting" />
+      },
       { path: "setup/general/location", element: <LocationPage /> },
       { path: "setup/general/departments", element: <DepartmentsPage /> },
+      { path: "setup/general/epsas", element: <EpsasPage /> },
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> }
     ]
   }
-]);
+];
+
+export const router = createBrowserRouter(routes);

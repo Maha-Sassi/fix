@@ -245,10 +245,11 @@ export default function DepartmentsPage() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<DepartmentRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] =
-    useState<ViewMode>("table");
+    useState<ViewMode>("hierarchy");
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] =
@@ -274,8 +275,16 @@ export default function DepartmentsPage() {
   };
 
   const loadDepartments = useCallback(
-    async (searchValue: string, mode: ViewMode) => {
-      setLoading(true);
+    async (
+      searchValue: string,
+      mode: ViewMode,
+      options?: { keepVisible?: boolean },
+    ) => {
+      if (options?.keepVisible) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
 
       try {
@@ -314,6 +323,7 @@ export default function DepartmentsPage() {
         setRows([]);
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     },
     [],
@@ -394,8 +404,16 @@ export default function DepartmentsPage() {
           value: (row) => row.departmentType,
         },
         {
-          header: "Attached Number",
-          value: (row) => row.attachedNumber,
+          header: "Reports To",
+          value: (row) => {
+            const parentId = Number(row.attachedNumber);
+            if (!row.attachedNumber || !Number.isFinite(parentId)) {
+              return "";
+            }
+
+            const parent = rows.find((item) => item.id === parentId);
+            return parent?.departmentNameEnglish || row.attachedNumber;
+          },
         },
         {
           header: "Address",
@@ -441,8 +459,18 @@ export default function DepartmentsPage() {
       },
       {
         field: "attachedNumber",
-        headerName: "Attached Number",
-        minWidth: 140,
+        headerName: "Reports To",
+        minWidth: 200,
+        flex: 1,
+        valueGetter: (_value, row) => {
+          const parentId = Number(row.attachedNumber);
+          if (!row.attachedNumber || !Number.isFinite(parentId)) {
+            return "";
+          }
+
+          const parent = rows.find((item) => item.id === parentId);
+          return parent?.departmentNameEnglish || row.attachedNumber;
+        },
       },
       {
         field: "departmentAddress",
@@ -480,7 +508,7 @@ export default function DepartmentsPage() {
         ),
       },
     ],
-    [],
+    [rows],
   );
 
   return (
@@ -575,6 +603,12 @@ export default function DepartmentsPage() {
         <DepartmentHierarchyChart
           nodes={visibleHierarchy}
           onEdit={openEditDialog}
+          refreshing={refreshing}
+          onRefresh={() => {
+            void loadDepartments(search, viewMode, {
+              keepVisible: true,
+            });
+          }}
         />
       )}
 

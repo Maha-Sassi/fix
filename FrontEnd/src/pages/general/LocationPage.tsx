@@ -1,6 +1,7 @@
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
+import AddBusinessRoundedIcon from "@mui/icons-material/AddBusinessRounded";
 import { Alert, Box, Button, CircularProgress, IconButton, Stack } from "@mui/material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -9,6 +10,7 @@ import { DataGridToolbar } from "../../components/DataGridToolbar";
 import type { Location } from "../../types/location.types";
 import { exportToExcel } from "../../utils/exportExcel";
 import { LocationEditDialog, type LocationEditTarget } from "./LocationEditDialog";
+import { SubLocationCreateDialog } from "./SubLocationCreateDialog";
 
 const tableContainerSx = {
   bgcolor: "background.paper",
@@ -52,6 +54,8 @@ export default function LocationPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("edit");
   const [editTarget, setEditTarget] = useState<LocationRow | null>(null);
+  const [subLocationDialogOpen, setSubLocationDialogOpen] = useState(false);
+  const [subLocationTarget, setSubLocationTarget] = useState<LocationRow | null>(null);
 
   const openCreateDialog = () => {
     setDialogMode("create");
@@ -68,6 +72,16 @@ export default function LocationPage() {
   const closeDialog = () => {
     setDialogOpen(false);
     setEditTarget(null);
+  };
+
+  const openSubLocationDialog = (row: LocationRow) => {
+    setSubLocationTarget(row);
+    setSubLocationDialogOpen(true);
+  };
+
+  const closeSubLocationDialog = () => {
+    setSubLocationDialogOpen(false);
+    setSubLocationTarget(null);
   };
 
   const loadLocations = useCallback(async (searchValue: string) => {
@@ -118,17 +132,27 @@ export default function LocationPage() {
       {
         field: "actions",
         headerName: "Actions",
-        width: 100,
+        width: 260,
         sortable: false,
         filterable: false,
         renderCell: (params) => (
-          <IconButton
-            size="small"
-            aria-label="Edit location"
-            onClick={() => openEditDialog(params.row)}
-          >
-            <EditRoundedIcon fontSize="small" />
-          </IconButton>
+          <Stack direction="row" spacing={0.5}>
+            <IconButton
+              size="small"
+              aria-label="Edit location"
+              onClick={() => openEditDialog(params.row)}
+            >
+              <EditRoundedIcon fontSize="small" />
+            </IconButton>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<AddBusinessRoundedIcon fontSize="small" />}
+              onClick={() => openSubLocationDialog(params.row)}
+            >
+              Add Sub Location
+            </Button>
+          </Stack>
         )
       }
     ],
@@ -185,6 +209,14 @@ export default function LocationPage() {
         mode={dialogMode}
         location={editTarget}
         onClose={closeDialog}
+        onSaved={() => void loadLocations(search)}
+      />
+
+      <SubLocationCreateDialog
+        open={subLocationDialogOpen}
+        locationId={subLocationTarget?.id ?? null}
+        locationName={subLocationTarget?.locationNameEn || subLocationTarget?.locationCode || ""}
+        onClose={closeSubLocationDialog}
         onSaved={() => void loadLocations(search)}
       />
     </Box>

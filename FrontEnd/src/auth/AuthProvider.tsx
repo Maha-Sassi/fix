@@ -1,13 +1,34 @@
 import axios from "axios";
+import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import { type PropsWithChildren, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import { authApi } from "../api/auth.api";
 import { configureHttpClient } from "../api/httpClient";
+import { hasEntraConfig, missingEntraConfig, AUTH_BYPASS } from "../app/constants";
 import { AuthContext } from "./useAuth";
 import type { AuthResult, CredentialLoginPayload, LoginMode } from "./auth.types";
 import type { User } from "../types/user.types";
 import { clearAuthState, readAuthState, writeAuthState } from "../utils/storage";
+import {
+  ensureMsalReady,
+  loginRequest,
+  getRedirectLoginResult,
+  clearRedirectLoginResult,
+  startMicrosoftLogin,
+  hasPendingAuthRedirect,
+  ensureMfaOrStepUp
+} from "./msalConfig";
+
+const DEV_BYPASS_USER: User = {
+  id: "dev-bypass",
+  username: "dev.bypass",
+  displayName: "Local Dev User",
+  email: "dev.bypass@localhost",
+  authProvider: "LOCAL",
+  isActive: true,
+  isLocked: false
+};
 
 type ErrorPayload = {
   message?: string;
@@ -91,10 +112,34 @@ const normalizeUser = (user: Record<string, unknown>): User => ({
   lastLoginAt: (user.LastLoginAt ?? user.lastLoginAt ?? undefined) as string | undefined
 });
 
+const normalizeStringList = (value: unknown, keys: string[]): string[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((item) => {
+      if (typeof item === "string") {
+        return item;
+      }
+      if (item && typeof item === "object") {
+        const record = item as Record<string, unknown>;
+        for (const key of keys) {
+          const candidate = record[key];
+          if (typeof candidate === "string" && candidate.trim()) {
+            return candidate;
+          }
+        }
+      }
+      return "";
+    })
+    .filter(Boolean);
+};
+
 const normalizeAuthResult = (result: BackendAuthResultRecord): AuthResult => ({
   user: normalizeUser(result.user ?? {}),
-  roles: Array.isArray(result.roles) ? (result.roles as string[]) : [],
-  permissions: Array.isArray(result.permissions) ? (result.permissions as string[]) : [],
+  roles: normalizeStringList(result.roles, ["Name", "name", "Code", "code"]),
+  permissions: normalizeStringList(result.permissions, ["Code", "code", "Name", "name"]),
   sessionId: String(result.sessionId ?? result.sessionID ?? ""),
   refreshToken: (result.refreshToken ?? undefined) as string | undefined
 });
@@ -123,17 +168,21 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
   const { enqueueSnackbar } = useSnackbar();
 
   const persisted = readAuthState();
-  const [isLoading, setIsLoading] = useState(Boolean(persisted.sessionId));
-  const [user, setUser] = useState<User | null>(null);
-  const [roles, setRoles] = useState<string[]>([]);
-  const [permissions, setPermissions] = useState<string[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(persisted.sessionId ?? null);
+  const [isLoading, setIsLoading] = useState(AUTH_BYPASS ? false : Boolean(persisted.sessionId));
+  const [user, setUser] = useState<User | null>(AUTH_BYPASS ? DEV_BYPASS_USER : null);
+  const [roles, setRoles] = useState<string[]>(AUTH_BYPASS ? ["DevBypass"] : []);
+  const [permissions, setPermissions] = useState<string[]>(AUTH_BYPASS ? ["*"] : []);
+  const [sessionId, setSessionId] = useState<string | null>(
+    AUTH_BYPASS ? "dev-bypass-session" : (persisted.sessionId ?? null)
+  );
   const [refreshToken, setRefreshToken] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [loginMode, setLoginMode] = useState<LoginMode | null>(persisted.loginMode ?? null);
+  const [loginMode, setLoginMode] = useState<LoginMode | null>(
+    AUTH_BYPASS ? "OTHER" : (persisted.loginMode ?? null)
+  );
 
   useEffect(() => {
-    if (!sessionId || user) {
+    if (AUTH_BYPASS || !sessionId || user) {
       return;
     }
 
@@ -148,8 +197,8 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         }
 
         setUser(normalizeUser(profile.user ?? {}));
-        setRoles(Array.isArray(profile.roles) ? (profile.roles as string[]) : []);
-        setPermissions(Array.isArray(profile.permissions) ? (profile.permissions as string[]) : []);
+        setRoles(normalizeStringList(profile.roles, ["Name", "name", "Code", "code"]));
+        setPermissions(normalizeStringList(profile.permissions, ["Code", "code", "Name", "name"]));
       } catch {
         if (cancelled) {
           return;
@@ -177,6 +226,11 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
   }, [sessionId, user]);
 
   const logout = useCallback(async () => {
+    if (AUTH_BYPASS) {
+      navigate("/dashboard", { replace: true });
+      return;
+    }
+
     try {
       await authApi.logout();
     } catch {
@@ -260,6 +314,115 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
     [enqueueSnackbar, navigate]
   );
 
+  const completeMicrosoftLogin = useCallback(
+    async (accessToken: string, idToken?: string) => {
+      console.info("[ENTRA][SYNC] Starting SSO callback / user sync…");
+
+      if (!accessToken) {
+        console.error("[ENTRA][SYNC] Failed: missing access token");
+        throw new Error("Microsoft access token is missing");
+      }
+
+      console.info("[ENTRA][SYNC] Access token received", {
+        tokenLength: accessToken.length,
+        hasIdToken: Boolean(idToken)
+      });
+
+      const raw = (await authApi.ssoCallback(
+        accessToken,
+        idToken
+      )) as unknown as BackendAuthResultRecord;
+      const result = normalizeAuthResult(raw);
+
+      const syncOk = Boolean(result.user?.id && result.sessionId);
+      console.info("[ENTRA][SYNC] Backend response", {
+        syncOk,
+        userId: result.user?.id || null,
+        username: result.user?.username || null,
+        email: result.user?.email || null,
+        displayName: result.user?.displayName || null,
+        authProvider: result.user?.authProvider || null,
+        rolesCount: result.roles.length,
+        permissionsCount: result.permissions.length,
+        sessionId: result.sessionId || null
+      });
+
+      if (!syncOk) {
+        console.error("[ENTRA][SYNC] Failed: incomplete sync result", raw);
+        throw new Error("Entra sync failed: user/session was not created");
+      }
+
+      applyResult(
+        result,
+        setUser,
+        setRoles,
+        setPermissions,
+        setSessionId,
+        setRefreshToken,
+        "MICROSOFT",
+        setLoginMode
+      );
+
+      console.info("[ENTRA][SYNC] OK — redirecting to dashboard");
+      enqueueSnackbar(
+        `Entra sync OK · ${result.user.displayName || result.user.email || result.user.username}`,
+        { variant: "success" }
+      );
+      navigate("/dashboard", { replace: true });
+    },
+    [enqueueSnackbar, navigate]
+  );
+
+  const acquireMicrosoftAccessToken = useCallback(async (): Promise<string> => {
+    const instance = await ensureMsalReady();
+    const account = instance.getActiveAccount() ?? instance.getAllAccounts()[0];
+    if (!account) {
+      throw new Error("No Microsoft account session found");
+    }
+
+    instance.setActiveAccount(account);
+
+    try {
+      const silent = await instance.acquireTokenSilent({
+        ...loginRequest,
+        account
+      });
+      return silent.accessToken;
+    } catch (error) {
+      if (error instanceof InteractionRequiredAuthError) {
+        // Continue with redirect so Authenticator MFA can complete in the same window.
+        await instance.acquireTokenRedirect({
+          ...loginRequest,
+          account
+        });
+        return "";
+      }
+      throw error;
+    }
+  }, []);
+
+  const loginWithMicrosoft = useCallback(async () => {
+    if (!hasEntraConfig()) {
+      enqueueSnackbar(
+        `Microsoft login is not configured yet. Missing: ${missingEntraConfig().join(", ")}`,
+        { variant: "warning" }
+      );
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      console.info("[ENTRA][LOGIN] Redirecting to Microsoft (account + Authenticator MFA)…");
+      await startMicrosoftLogin();
+      // Browser navigates away to login.microsoftonline.com
+    } catch (error) {
+      console.error("[ENTRA][LOGIN] Failed to start Microsoft redirect", error);
+      logNativeError("MICROSOFT_LOGIN", error);
+      enqueueSnackbar(getNativeErrorMessage(error), { variant: "error" });
+      setIsLoading(false);
+    }
+  }, [enqueueSnackbar]);
+
   const loginLocal = useCallback(
     async (username: string, password: string) => {
       await loginWithCredentials({
@@ -271,24 +434,93 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
     [loginWithCredentials]
   );
 
+  useEffect(() => {
+    if (!hasEntraConfig() || AUTH_BYPASS) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const finishRedirectLogin = async () => {
+      const pending = hasPendingAuthRedirect();
+      try {
+        const redirectResult = await getRedirectLoginResult();
+        if (cancelled) {
+          return;
+        }
+
+        if (!redirectResult?.account) {
+          if (pending) {
+            console.warn("[ENTRA][LOGIN] Returned from Microsoft but no auth result was cached");
+          }
+          return;
+        }
+
+        setIsLoading(true);
+        console.info("[ENTRA][LOGIN] Returned from Microsoft with account", {
+          account: redirectResult.account.username || redirectResult.account.name
+        });
+
+        const mfaStatus = await ensureMfaOrStepUp(redirectResult);
+        if (mfaStatus === "stepup") {
+          // Browser is redirecting again for Authenticator MFA.
+          return;
+        }
+
+        const instance = await ensureMsalReady();
+        instance.setActiveAccount(redirectResult.account);
+
+        let accessToken = redirectResult.accessToken || "";
+        if (!accessToken) {
+          console.info("[ENTRA][LOGIN] No access token in redirect result — acquiring silently");
+          accessToken = await acquireMicrosoftAccessToken();
+          if (!accessToken) {
+            return;
+          }
+        }
+
+        console.info("[ENTRA][LOGIN] MFA OK — calling backend sync");
+        await completeMicrosoftLogin(accessToken, redirectResult.idToken);
+        clearRedirectLoginResult();
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        console.error("[ENTRA][SYNC] Failed after Microsoft return", error);
+        logNativeError("MICROSOFT_REDIRECT", error);
+        enqueueSnackbar(getNativeErrorMessage(error), { variant: "error" });
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void finishRedirectLogin();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [acquireMicrosoftAccessToken, completeMicrosoftLogin, enqueueSnackbar]);
+
   const hasPermission = useCallback(
-    (permissionCode: string) => permissions.includes(permissionCode),
+    (permissionCode: string) => AUTH_BYPASS || permissions.includes(permissionCode),
     [permissions]
   );
 
   const hasAnyPermission = useCallback(
-    (codes: string[]) => codes.some((code) => permissions.includes(code)),
+    (codes: string[]) => AUTH_BYPASS || codes.some((code) => permissions.includes(code)),
     [permissions]
   );
 
   const hasAllPermissions = useCallback(
-    (codes: string[]) => codes.every((code) => permissions.includes(code)),
+    (codes: string[]) => AUTH_BYPASS || codes.every((code) => permissions.includes(code)),
     [permissions]
   );
 
   const value = useMemo(
     () => ({
-      isAuthenticated: Boolean(user && sessionId),
+      isAuthenticated: AUTH_BYPASS || Boolean(user && sessionId),
       isLoading,
       user,
       roles,
@@ -296,6 +528,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
       sessionId,
       loginMode,
       loginWithCredentials,
+      loginWithMicrosoft,
       loginLocal,
       logout,
       refresh,
@@ -311,6 +544,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
       loginLocal,
       loginMode,
       loginWithCredentials,
+      loginWithMicrosoft,
       logout,
       permissions,
       refresh,

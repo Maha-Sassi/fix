@@ -34,7 +34,10 @@ const pickDomainName = (claims: EntraClaims): string | null => {
   return email.split("@")[1].toLowerCase();
 };
 
-const resolveAuthDomainId = async (claims: EntraClaims): Promise<number | null> => {
+const resolveAuthDomainId = async (
+  claims: EntraClaims,
+  transaction?: Transaction
+): Promise<number | null> => {
   const domainName = pickDomainName(claims);
 
   const authDomain = await AuthDomain.findOne({
@@ -45,7 +48,8 @@ const resolveAuthDomainId = async (claims: EntraClaims): Promise<number | null> 
         { TenantId: claims.tid },
         domainName ? { DomainName: domainName } : null
       ].filter(Boolean) as unknown as Record<string, unknown>[]
-    }
+    },
+    ...(transaction ? { transaction } : {})
   });
 
   return authDomain ? authDomain.Id : null;
@@ -58,7 +62,7 @@ export const findOrCreateUserFromEntraClaims = async (
   const principal = pickUserPrincipalName(claims);
   const email = pickEmail(claims);
   const domainName = pickDomainName(claims);
-  const authDomainId = await resolveAuthDomainId(claims);
+  const authDomainId = await resolveAuthDomainId(claims, transaction);
 
   let user = await User.findOne({
     where: {

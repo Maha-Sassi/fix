@@ -3,6 +3,7 @@ import { AuthProvider } from "./auth/AuthProvider";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { DashboardShell } from "./layouts/DashboardShell";
 import { PublicLayout } from "./layouts/PublicLayout";
+import { RouteUrlMask } from "./app/RouteUrlMask";
 
 const publicPaths = new Set(["/login", "/signing-in"]);
 
@@ -13,6 +14,7 @@ function App() {
   if (isPublic) {
     return (
       <AuthProvider>
+        <RouteUrlMask />
         <PublicLayout>
           <Outlet />
         </PublicLayout>
@@ -22,6 +24,7 @@ function App() {
 
   return (
     <AuthProvider>
+      <RouteUrlMask />
       <ProtectedRoute>
         <DashboardShell>
           <Outlet />

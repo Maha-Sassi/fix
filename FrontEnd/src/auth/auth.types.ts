@@ -29,6 +29,7 @@ export interface AuthContextValue {
   sessionId: string | null;
   loginMode: LoginMode | null;
   loginWithCredentials: (payload: CredentialLoginPayload) => Promise<void>;
+  loginWithMicrosoft: () => Promise<void>;
   loginLocal: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<boolean>;
