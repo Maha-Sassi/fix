@@ -26,6 +26,11 @@ records only.
    npm.cmd run db:dev:verify
    ```
 
+   Bootstrap applies the repository's ordered SQL migrations and then creates
+   only model-backed tables that do not have a migration yet. It uses
+   `sequelize.sync({ force: false, alter: false })`; `DB_AUTO_SYNC` remains
+   `false`, and existing tables are not dropped or automatically altered.
+
 ## Start the application against HERP_LOCAL
 
 From `BackEnd`:
@@ -76,4 +81,8 @@ Microsoft-documented compatibility value. It does not reboot Windows itself.
   or `::1` and refuse any database name except `HERP_LOCAL`.
 - `.env.local` and `.tools` are ignored by Git.
 - Schema and synthetic seed scripts are idempotent.
+- Application migrations run in an explicit repository-controlled order before
+  the Finance and HR model-only tables are created.
+- `DB_AUTO_SYNC=false` remains the required runtime setting. The guarded local
+  bootstrap is the only supported schema initialization path for `HERP_LOCAL`.
 - The setup does not open a Windows Firewall port.

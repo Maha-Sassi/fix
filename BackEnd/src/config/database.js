@@ -38,10 +38,19 @@ const sequelize = new Sequelize(dbName, dbUser, dbPassword, {
   dialect: "mssql",
   dialectModule: require("tedious"),
   logging: false,
+  pool: {
+    max: 10,
+    min: 0,
+    acquire: 60000,
+    idle: 10000
+  },
   dialectOptions: {
     options: {
       encrypt: dbEncrypt,
-      trustServerCertificate: dbTrustServerCertificate
+      trustServerCertificate: dbTrustServerCertificate,
+      // Default tedious requestTimeout is 15000ms; raise to avoid false timeouts on LAN SQL.
+      requestTimeout: Number(process.env.DB_REQUEST_TIMEOUT_MS || 60000),
+      connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT_MS || 30000)
     }
   }
 });

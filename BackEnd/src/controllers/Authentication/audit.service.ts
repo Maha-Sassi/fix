@@ -17,20 +17,24 @@ export const recordAudit = async (params: {
   oldData?: unknown;
   newData?: unknown;
   requestInfo?: RequestInfo;
+  transaction?: import("sequelize").Transaction;
 }): Promise<void> => {
-  await AuditLog.create({
-    ActorUserId: params.actorUserId ?? null,
-    Action: params.action,
-    Module: params.module ?? null,
-    EntityName: params.entityName ?? null,
-    EntityId: params.entityId ?? null,
-    Status: params.status ?? "SUCCESS",
-    OldData: params.oldData ? JSON.stringify(params.oldData) : null,
-    NewData: params.newData ? JSON.stringify(params.newData) : null,
-    RequestId: params.requestInfo?.requestId ?? null,
-    IpAddress: params.requestInfo?.ipAddress ?? null,
-    UserAgent: params.requestInfo?.userAgent ?? null
-  });
+  await AuditLog.create(
+    {
+      ActorUserId: params.actorUserId ?? null,
+      Action: params.action,
+      Module: params.module ?? null,
+      EntityName: params.entityName ?? null,
+      EntityId: params.entityId ?? null,
+      Status: params.status ?? "SUCCESS",
+      OldData: params.oldData ? JSON.stringify(params.oldData) : null,
+      NewData: params.newData ? JSON.stringify(params.newData) : null,
+      RequestId: params.requestInfo?.requestId ?? null,
+      IpAddress: params.requestInfo?.ipAddress ?? null,
+      UserAgent: params.requestInfo?.userAgent ?? null
+    },
+    params.transaction ? { transaction: params.transaction } : undefined
+  );
 };
 
 export const recordLoginAttempt = async (params: {
@@ -41,15 +45,19 @@ export const recordLoginAttempt = async (params: {
   isSuccessful: boolean;
   failureReason?: string | null;
   requestInfo?: RequestInfo;
+  transaction?: import("sequelize").Transaction;
 }): Promise<void> => {
-  await LoginAttempt.create({
-    UserId: params.userId ?? null,
-    Username: params.username ?? null,
-    Email: params.email ?? null,
-    AuthProvider: params.authProvider ?? null,
-    IsSuccessful: params.isSuccessful,
-    FailureReason: params.failureReason ?? null,
-    IpAddress: params.requestInfo?.ipAddress ?? null,
-    UserAgent: params.requestInfo?.userAgent ?? null
-  });
+  await LoginAttempt.create(
+    {
+      UserId: params.userId ?? null,
+      Username: params.username ?? null,
+      Email: params.email ?? null,
+      AuthProvider: params.authProvider ?? null,
+      IsSuccessful: params.isSuccessful,
+      FailureReason: params.failureReason ?? null,
+      IpAddress: params.requestInfo?.ipAddress ?? null,
+      UserAgent: params.requestInfo?.userAgent ?? null
+    },
+    params.transaction ? { transaction: params.transaction } : undefined
+  );
 };

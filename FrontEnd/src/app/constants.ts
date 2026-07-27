@@ -1,6 +1,9 @@
 export const APP_NAME = "IMS - Harouge Oil Operations";
 export const APP_FULL_NAME = "Integrated Management System";
 
+/** Local-only: skip login and open dashboard while Entra apps are pending. */
+export const AUTH_BYPASS = String(import.meta.env.VITE_AUTH_BYPASS ?? "").toLowerCase() === "true";
+
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000/api";
 
 export const ENTRA_CLIENT_ID = import.meta.env.VITE_ENTRA_CLIENT_ID ?? "";

@@ -10,8 +10,11 @@ import {
 } from "../../model/Authentication";
 import { recordAudit } from "./audit.service";
 
-export const getUserRoles = async (userId: number): Promise<Role[]> => {
-  const user = await User.findByPk(userId);
+export const getUserRoles = async (
+  userId: number,
+  transaction?: Transaction
+): Promise<Role[]> => {
+  const user = await User.findByPk(userId, transaction ? { transaction } : undefined);
   if (!user || !user.IsActive || user.DeletedAt) {
     return [];
   }
@@ -29,7 +32,8 @@ export const getUserRoles = async (userId: number): Promise<Role[]> => {
           IsActive: true
         }
       }
-    ]
+    ],
+    ...(transaction ? { transaction } : {})
   });
 
   return userRoles
@@ -37,13 +41,16 @@ export const getUserRoles = async (userId: number): Promise<Role[]> => {
     .filter((role): role is Role => Boolean(role));
 };
 
-export const getUserPermissions = async (userId: number): Promise<Permission[]> => {
-  const user = await User.findByPk(userId);
+export const getUserPermissions = async (
+  userId: number,
+  transaction?: Transaction
+): Promise<Permission[]> => {
+  const user = await User.findByPk(userId, transaction ? { transaction } : undefined);
   if (!user || !user.IsActive || user.DeletedAt) {
     return [];
   }
 
-  const roles = await getUserRoles(userId);
+  const roles = await getUserRoles(userId, transaction);
   const roleIds = roles.map((role) => role.Id);
 
   const rolePermissions = roleIds.length
@@ -61,7 +68,8 @@ export const getUserPermissions = async (userId: number): Promise<Permission[]> 
               IsActive: true
             }
           }
-        ]
+        ],
+        ...(transaction ? { transaction } : {})
       })
     : [];
 
@@ -79,7 +87,8 @@ export const getUserPermissions = async (userId: number): Promise<Permission[]> 
           IsActive: true
         }
       }
-    ]
+    ],
+    ...(transaction ? { transaction } : {})
   });
 
   const deniedPermissionIds = new Set<number>();

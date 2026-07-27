@@ -8,7 +8,9 @@ const path = require("node:path");
 const { QueryTypes } = require("sequelize");
 const { sequelize } = require("../src/config/database");
 
-// Register all Sequelize-managed authentication and general models before sync.
+// Register the foundational Sequelize-managed models first. Finance and HR are
+// registered after their SQL migrations so migration-owned tables and foreign
+// keys are created deterministically.
 const authenticationModels = require("../src/model/Authentication/index.ts");
 require("../src/model/General/index.ts");
 
@@ -16,6 +18,17 @@ const { User } = authenticationModels;
 
 const EXPECTED_DATABASE = "HERP_LOCAL";
 const ALLOWED_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const APPLICATION_MIGRATIONS = [
+  "20260706-update-hybrid-entra-ad-auth.sql",
+  "20260715-create-chart-of-accounts.sql",
+  "20260716-create-epsa-department-chart-account.sql",
+  "20260716-alter-epsa-department-chart-account-all-accounts.sql",
+  "20260719-alter-epsa-department-chart-account-location.sql",
+  "20260719-alter-epsa-department-chart-account-location-access-mode.sql",
+  "20260721-create-holidays.sql",
+  "20260721-create-time-sheet-code.sql",
+  "20260726-create-sub-location.sql"
+];
 
 function assertDedicatedLocalDatabase() {
   const host = String(process.env.DB_HOST || "").trim().toLowerCase();
@@ -28,8 +41,15 @@ function assertDedicatedLocalDatabase() {
   }
 }
 
-function readSqlBatches(fileName) {
-  const filePath = path.resolve(__dirname, "..", "src", "database", "dev", fileName);
+function readSqlBatches(directoryName, fileName) {
+  const filePath = path.resolve(
+    __dirname,
+    "..",
+    "src",
+    "database",
+    directoryName,
+    fileName
+  );
   const sql = fs.readFileSync(filePath, "utf8");
 
   return sql
@@ -38,9 +58,15 @@ function readSqlBatches(fileName) {
     .filter(Boolean);
 }
 
-async function runSqlFile(fileName) {
-  for (const batch of readSqlBatches(fileName)) {
+async function runSqlFile(directoryName, fileName) {
+  for (const batch of readSqlBatches(directoryName, fileName)) {
     await sequelize.query(batch);
+  }
+}
+
+async function runApplicationMigrations() {
+  for (const fileName of APPLICATION_MIGRATIONS) {
+    await runSqlFile("migrations", fileName);
   }
 }
 
@@ -115,17 +141,26 @@ async function main() {
   assertDedicatedLocalDatabase();
   await sequelize.authenticate();
 
-  await runSqlFile("001-hr-schema.sql");
+  await runSqlFile("dev", "001-hr-schema.sql");
+  await runSqlFile("dev", "004-vacation-schema.sql");
 
-  // This creates only missing Sequelize-managed tables. It never alters or drops
-  // an existing table and is guarded to the dedicated local database above.
+  // Create only missing authentication/general tables required by the
+  // migration chain. Existing tables are never altered or dropped by sync.
   await sequelize.sync({ force: false, alter: false });
 
-  await runSqlFile("003-auth-constraints.sql");
-  await runSqlFile("004-vacation-schema.sql");
-  await runSqlFile("002-sanitized-seed.sql");
-  await runSqlFile("005-vacation-seed.sql");
-  await runSqlFile("006-line-level-seed.sql");
+  await runApplicationMigrations();
+
+  // Register every model used by the merged application. A second safe sync
+  // creates only model-backed tables that do not have an explicit SQL migration
+  // (for example AFE, Bank, and TimeSheet).
+  require("../src/model/Finance/index.ts");
+  require("../src/model/HR/index.ts");
+  await sequelize.sync({ force: false, alter: false });
+
+  await runSqlFile("dev", "003-auth-constraints.sql");
+  await runSqlFile("dev", "002-sanitized-seed.sql");
+  await runSqlFile("dev", "005-vacation-seed.sql");
+  await runSqlFile("dev", "006-line-level-seed.sql");
   const loginEmail = await seedDevelopmentLogin();
   const counts = await collectCounts();
 

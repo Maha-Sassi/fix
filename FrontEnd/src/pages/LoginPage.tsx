@@ -3,13 +3,10 @@ import {
   Box,
   Button,
   Chip,
-  Checkbox,
-  FormControlLabel,
+  CircularProgress,
   IconButton,
-  InputAdornment,
   Paper,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -17,39 +14,23 @@ import { useTheme } from "@mui/material/styles";
 import BarChartRoundedIcon from "@mui/icons-material/BarChartRounded";
 import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
-import LockPersonRoundedIcon from "@mui/icons-material/LockPersonRounded";
-import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
 import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import MicrosoftIcon from "@mui/icons-material/Microsoft";
+import PhonelinkLockRoundedIcon from "@mui/icons-material/PhonelinkLockRounded";
 import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
 import SettingsSuggestRoundedIcon from "@mui/icons-material/SettingsSuggestRounded";
-import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
-import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import VpnKeyRoundedIcon from "@mui/icons-material/VpnKeyRounded";
 import VerifiedUserRoundedIcon from "@mui/icons-material/VerifiedUserRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
 import { useThemeMode } from "../app/themeMode";
+import { AUTH_BYPASS, hasEntraConfig } from "../app/constants";
+import { hasPendingAuthRedirect } from "../auth/msalConfig";
 import { useAuth } from "../auth/useAuth";
+import { Navigate } from "react-router-dom";
 
 const NAVY = "#071f46";
 const NAVY_DARK = "#03142f";
-const NAVY_SOFT = "#12325f";
 const RED = "#ed1c24";
-const DEFAULT_LOGIN_DOMAIN = "HOO-PDC.vebalibya.local";
-
-const primaryLoginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, "Email is required")
-    .email("Enter a valid email address"),
-  password: z.string().optional(),
-});
-
-type PrimaryLoginForm = z.infer<typeof primaryLoginSchema>;
 
 const heroFeatures = [
   {
@@ -82,13 +63,13 @@ const footerItems = [
   },
   {
     icon: <SecurityRoundedIcon fontSize="small" />,
-    title: "Local AD",
-    subtitle: "On-Premises Login",
+    title: "Microsoft Entra",
+    subtitle: "Single Sign-On",
   },
   {
-    icon: <VerifiedUserRoundedIcon fontSize="small" />,
-    title: "AD Authentication",
-    subtitle: "Local Directory",
+    icon: <PhonelinkLockRoundedIcon fontSize="small" />,
+    title: "Authenticator MFA",
+    subtitle: "Microsoft Authenticator",
   },
   {
     icon: <BusinessRoundedIcon fontSize="small" />,
@@ -101,32 +82,17 @@ export default function LoginPage() {
   const theme = useTheme();
   const { mode, toggleMode } = useThemeMode();
   const isDark = mode === "dark";
-  const { loginWithCredentials, isLoading } = useAuth();
-  const [showPassword, setShowPassword] = useState(false);
+  const { loginWithMicrosoft, isLoading, isAuthenticated } = useAuth();
+  const entraReady = hasEntraConfig();
+  const completingMicrosoftReturn = hasPendingAuthRedirect() || isLoading;
 
-  const {
-    register: registerPrimary,
-    handleSubmit: handlePrimarySubmit,
-    formState: { errors: primaryErrors },
-  } = useForm<PrimaryLoginForm>({
-    resolver: zodResolver(primaryLoginSchema),
-    defaultValues: {
-      email: "",
-      password: "",
-    },
-  });
+  if (AUTH_BYPASS) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
-  const submitPrimaryLogin = handlePrimarySubmit((values) => {
-    const normalizedEmail = values.email.trim().toLowerCase();
-
-    void loginWithCredentials({
-      connection: "AD",
-      domain: DEFAULT_LOGIN_DOMAIN,
-      username: normalizedEmail,
-      email: normalizedEmail,
-      password: values.password || "",
-    });
-  });
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   return (
     <Box
@@ -590,30 +556,11 @@ export default function LoginPage() {
                       fontWeight: 500,
                     }}
                   >
-                    Sign in to your IMS account
+                    Sign in with your Microsoft work account
                   </Typography>
                 </Box>
 
                 <Box
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1.5,
-                    color: isDark ? "rgba(226,232,240,0.62)" : "#77849a",
-                    fontSize: 12.8,
-                    fontWeight: 900,
-                    letterSpacing: 1.2,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  <Box sx={{ flex: 1, height: 1, bgcolor: isDark ? "rgba(148,163,184,0.20)" : "#e1e7f0" }} />
-                  Active Directory Login
-                  <Box sx={{ flex: 1, height: 1, bgcolor: isDark ? "rgba(148,163,184,0.20)" : "#e1e7f0" }} />
-                </Box>
-
-                <Box
-                  component="form"
-                  onSubmit={submitPrimaryLogin}
                   sx={{
                     p: { xs: 1.55, md: 1.85 },
                     borderRadius: 3,
@@ -624,83 +571,22 @@ export default function LoginPage() {
                       : "inset 0 1px 0 rgba(255,255,255,0.85)",
                   }}
                 >
-                  <Stack spacing={1.22}>
-                    <TextField
-                      label="Email"
-                      type="email"
-                      placeholder="Enter your email"
-                      {...registerPrimary("email")}
-                      error={Boolean(primaryErrors.email)}
-                      helperText={primaryErrors.email?.message}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <PersonOutlineRoundedIcon
-                              fontSize="small"
-                              sx={{ color: isDark ? "rgba(148,163,184,0.92)" : "#76839d" }}
-                            />
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={fieldSx(isDark)}
-                    />
-
-                    <TextField
-                      label="Password"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Enter your password"
-                      {...registerPrimary("password")}
-                      error={Boolean(primaryErrors.password)}
-                      helperText={primaryErrors.password?.message}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <LockPersonRoundedIcon
-                              fontSize="small"
-                              sx={{ color: isDark ? "rgba(148,163,184,0.92)" : "#76839d" }}
-                            />
-                          </InputAdornment>
-                        ),
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton
-                              onClick={() => setShowPassword((prev) => !prev)}
-                              edge="end"
-                              size="small"
-                            >
-                              {showPassword ? (
-                                <VisibilityOffRoundedIcon fontSize="small" />
-                              ) : (
-                                <VisibilityRoundedIcon fontSize="small" />
-                              )}
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={fieldSx(isDark)}
-                    />
-
-                    <Stack
-                      direction="row"
-                      alignItems="center"
-                      justifyContent="flex-start"
-                      sx={{ pt: 0.1 }}
-                    >
-                      <FormControlLabel
-                        control={<Checkbox size="small" sx={{ p: 0.45 }} />}
-                        label={
-                          <Typography sx={{ fontSize: 13.6, color: isDark ? "rgba(226,232,240,0.76)" : "#44516c" }}>
-                            Remember me
-                          </Typography>
-                        }
-                        sx={{ m: 0 }}
-                      />
-                    </Stack>
-
+                  <Stack spacing={1.4}>
                     <Button
-                      type="submit"
+                      type="button"
                       variant="contained"
-                      disabled={isLoading}
+                      fullWidth
+                      disabled={isLoading || completingMicrosoftReturn}
+                      startIcon={
+                        completingMicrosoftReturn ? (
+                          <CircularProgress size={18} color="inherit" />
+                        ) : (
+                          <MicrosoftIcon />
+                        )
+                      }
+                      onClick={() => {
+                        void loginWithMicrosoft();
+                      }}
                       sx={{
                         height: 54,
                         borderRadius: 2.4,
@@ -708,19 +594,53 @@ export default function LoginPage() {
                         color: isDark ? "#08111f" : "#ffffff",
                         textTransform: "none",
                         fontWeight: 950,
-                        fontSize: 18.5,
-                        boxShadow: isDark ? "0 12px 28px rgba(0,0,0,0.30)" : "0 12px 28px rgba(7,31,70,0.18)",
+                        fontSize: 17.5,
+                        boxShadow: isDark
+                          ? "0 12px 28px rgba(0,0,0,0.30)"
+                          : "0 12px 28px rgba(7,31,70,0.18)",
                         "&:hover": {
                           bgcolor: isDark ? "#b8ccff" : NAVY_DARK,
                           color: isDark ? "#08111f" : "#ffffff",
-                          boxShadow: isDark ? "0 14px 32px rgba(0,0,0,0.36)" : "0 14px 32px rgba(7,31,70,0.22)",
+                          boxShadow: isDark
+                            ? "0 14px 32px rgba(0,0,0,0.36)"
+                            : "0 14px 32px rgba(7,31,70,0.22)",
                         },
                       }}
                     >
-                      Sign In
+                      {completingMicrosoftReturn
+                        ? "Completing Microsoft sign-in…"
+                        : "Sign in with Microsoft"}
                     </Button>
+
+                    <Typography
+                      sx={{
+                        textAlign: "center",
+                        color: isDark ? "rgba(226,232,240,0.62)" : "#64748f",
+                        fontSize: 13,
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {completingMicrosoftReturn
+                        ? "Waiting for Microsoft Authenticator / completing sync…"
+                        : "Use Microsoft Authenticator (Approve or Enter code). Windows Hello face/PIN is not allowed."}
+                    </Typography>
                   </Stack>
                 </Box>
+
+                {!entraReady ? (
+                  <Alert
+                    severity="info"
+                    sx={{
+                      borderRadius: 2.2,
+                      py: 0.4,
+                      "& .MuiAlert-message": { fontSize: 12.8 },
+                    }}
+                  >
+                    Local setup incomplete: add SPA Client ID and API scope in FrontEnd
+                    `.env`. Azure redirect URI for local:{" "}
+                    <strong>http://localhost:5173/login</strong>
+                  </Alert>
+                ) : null}
 
                 <Alert
                   severity="warning"
@@ -742,12 +662,11 @@ export default function LoginPage() {
                 >
                   This system is for authorized IMS users only. All activities
                   are monitored and recorded.
-                  
                 </Alert>
 
                 <Box
                   sx={{
-                    mt: 1.1,
+                    mt: 0.2,
                     px: 1.2,
                     py: 1.2,
                     borderRadius: 2.2,
@@ -774,7 +693,7 @@ export default function LoginPage() {
                   />
 
                   <Typography sx={{ color: isDark ? "rgba(254,202,202,0.88)" : "#8b1116", fontSize: 12.8, lineHeight: 1.5, fontWeight: 600 }}>
-                    Never share your password with anyone, including IT staff.
+                    Never share your Microsoft credentials with anyone, including IT staff.
                     <br />
                     IMS administrators will never request your password by phone or email.
                     <br />
@@ -881,25 +800,3 @@ const miniStatusSx = {
   fontWeight: 850,
   lineHeight: 1,
 };
-
-const fieldSx = (isDark: boolean) => ({
-  "& .MuiOutlinedInput-root": {
-    height: 54,
-    borderRadius: 2.45,
-    backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#f9fbff",
-    color: isDark ? "#eef4ff" : "inherit",
-    "& fieldset": { borderColor: isDark ? "rgba(148,163,184,0.24)" : "#d4deeb" },
-    "&:hover fieldset": { borderColor: isDark ? "rgba(191,219,254,0.38)" : "#bfcde1" },
-    "&.Mui-focused fieldset": { borderColor: isDark ? "#8fb3ff" : NAVY_SOFT, borderWidth: 1.25 },
-  },
-  "& .MuiInputLabel-root": {
-    color: isDark ? "rgba(226,232,240,0.72)" : "#2f3f5d",
-    fontWeight: 750,
-    fontSize: 13.8,
-  },
-  "& .MuiFormHelperText-root": {
-    ml: 0.4,
-    fontSize: 11.5,
-    color: isDark ? "rgba(248,113,113,0.92)" : undefined,
-  },
-});

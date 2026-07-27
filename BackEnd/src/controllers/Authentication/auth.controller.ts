@@ -2,6 +2,7 @@ import {
   extractRequestInfo,
   getCurrentUserProfile,
   localLogin,
+  loginWithEntraToken,
   logout,
   refreshSession
 } from "./auth.service";
@@ -49,10 +50,49 @@ const extractErrorLogDetails = (error: unknown): Record<string, unknown> => {
 };
 
 export const ssoCallback = async (req: RequestLike, res: ResponseLike, next: NextLike) => {
-  return res.status(410).json({
-    success: false,
-    message: "Microsoft 365 SSO is disabled. Use Local Active Directory login."
-  });
+  try {
+    const accessToken = String(req.body?.accessToken || "").trim();
+    const idToken = String(req.body?.idToken || "").trim() || undefined;
+    if (!accessToken) {
+      console.error("[AUTH][SSO_CALLBACK] Missing accessToken");
+      return res.status(400).json({
+        success: false,
+        message: "accessToken is required"
+      });
+    }
+
+    console.info("[AUTH][SSO_CALLBACK] Entra sync started", {
+      tokenLength: accessToken.length,
+      hasIdToken: Boolean(idToken),
+      ipAddress: req.ip || null
+    });
+
+    const requestInfo = extractRequestInfo(req);
+    const result = await loginWithEntraToken(accessToken, requestInfo, idToken);
+
+    console.info("[AUTH][SSO_CALLBACK] Entra sync OK", {
+      userId:
+        result.user && typeof result.user === "object" && "Id" in result.user
+          ? (result.user as { Id?: unknown }).Id
+          : null,
+      email:
+        result.user && typeof result.user === "object" && "Email" in result.user
+          ? (result.user as { Email?: unknown }).Email
+          : null,
+      roles: Array.isArray(result.roles) ? result.roles.length : 0,
+      permissions: Array.isArray(result.permissions) ? result.permissions.length : 0,
+      sessionId: result.sessionId
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "SSO login successful",
+      data: result
+    });
+  } catch (error) {
+    console.error("[AUTH][SSO_CALLBACK] Entra sync FAILED", extractErrorLogDetails(error));
+    return next(error);
+  }
 };
 
 export const me = async (req: RequestLike, res: ResponseLike, next: NextLike) => {

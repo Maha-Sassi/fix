@@ -14,12 +14,22 @@ BEGIN TRANSACTION;
 IF OBJECT_ID(N'[dbo].[TimeSheetCode]', N'U') IS NULL
 BEGIN
   CREATE TABLE [dbo].[TimeSheetCode] (
-    [Id_CodeTimeSheet] int NOT NULL,
-    [Code] nvarchar(50) NOT NULL,
-    [Code_Description] nvarchar(250) NULL,
-    [Name_Arabic] nvarchar(250) NULL,
-    CONSTRAINT [PK_TimeSheetCode] PRIMARY KEY CLUSTERED ([Id_CodeTimeSheet])
+    [ID] int IDENTITY(1,1) NOT NULL,
+    [Code] nvarchar(20) NULL,
+    [Code_Description] nvarchar(50) NULL,
+    CONSTRAINT [PK_TimeSheetCode] PRIMARY KEY CLUSTERED ([ID])
   );
+END;
+
+IF NOT EXISTS (
+  SELECT 1
+  FROM sys.indexes
+  WHERE [object_id] = OBJECT_ID(N'[dbo].[TimeSheetCode]')
+    AND [name] = N'IX_TimeSheetCode_Code'
+)
+BEGIN
+  CREATE INDEX [IX_TimeSheetCode_Code]
+    ON [dbo].[TimeSheetCode] ([Code]);
 END;
 
 IF OBJECT_ID(N'[dbo].[Vacation]', N'U') IS NULL

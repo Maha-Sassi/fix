@@ -33,11 +33,22 @@ async function main() {
 
   const requiredTables = [
     "Location",
+    "SubLocation",
     "Departments",
+    "EPSA",
     "jobs",
     "LineLevel",
     "Employee",
     "Position",
+    "AFE",
+    "BankGeneral",
+    "Bank",
+    "BANK_SERIAL_CHECKS",
+    "COA_AccountGroup",
+    "ChartOfAccounts",
+    "EPSA_Department_ChartAccount",
+    "Holidays",
+    "TimeSheet",
     "TimeSheetCode",
     "Vacation",
     "Users",
@@ -49,6 +60,28 @@ async function main() {
     "LoginAttempts",
     "AuditLogs"
   ];
+  const requiredColumns = {
+    SubLocation: ["Id", "Name", "LocationId"],
+    EPSA: ["Id", "InterstName"],
+    AFE: ["Id", "AFENo", "DepartmentId", "LocationId", "Status"],
+    BankGeneral: ["Id"],
+    Bank: ["Id", "BankId"],
+    BANK_SERIAL_CHECKS: ["ID_BANK_SERIAL_CHECKS", "BANKID"],
+    COA_AccountGroup: ["id_AccountGroupCode", "AccountGroupCode"],
+    ChartOfAccounts: ["Id", "NewAccountCode", "AccountGroupCode"],
+    EPSA_Department_ChartAccount: [
+      "Id",
+      "EPSAId",
+      "DepartmentId",
+      "ChartAccountId",
+      "LocationID",
+      "LocationAccessMode",
+      "IsAllAccounts",
+      "IsActive"
+    ],
+    Holidays: ["HolidayId", "HolidayDate", "IsActive"],
+    TimeSheet: ["Id", "ID_Employee", "DATE_JS"]
+  };
 
   const existingTables = await sequelize.query(
     `SELECT [name]
@@ -59,6 +92,35 @@ async function main() {
   );
   const existingNames = new Set(existingTables.map((row) => String(row.name)));
   const missingTables = requiredTables.filter((name) => !existingNames.has(name));
+  const applicationTableNames = Object.keys(requiredColumns);
+  const existingColumns = await sequelize.query(
+    `SELECT tableMetadata.[name] AS [tableName],
+            columnMetadata.[name] AS [columnName]
+       FROM sys.tables AS tableMetadata
+       INNER JOIN sys.columns AS columnMetadata
+         ON columnMetadata.[object_id] = tableMetadata.[object_id]
+      WHERE tableMetadata.[schema_id] = SCHEMA_ID(N'dbo')
+        AND tableMetadata.[name] IN (:applicationTableNames);`,
+    {
+      replacements: { applicationTableNames },
+      type: QueryTypes.SELECT
+    }
+  );
+  const columnNamesByTable = new Map();
+  for (const row of existingColumns) {
+    const tableName = String(row.tableName);
+    const columnNames = columnNamesByTable.get(tableName) || new Set();
+    columnNames.add(String(row.columnName));
+    columnNamesByTable.set(tableName, columnNames);
+  }
+  const missingColumns = Object.entries(requiredColumns).flatMap(
+    ([tableName, columnNames]) => {
+      const existingColumnNames = columnNamesByTable.get(tableName) || new Set();
+      return columnNames
+        .filter((columnName) => !existingColumnNames.has(columnName))
+        .map((columnName) => `${tableName}.${columnName}`);
+    }
+  );
 
   const loginEmail = String(process.env.DEV_LOGIN_EMAIL || "developer@herp.local")
     .trim()
@@ -143,9 +205,9 @@ async function main() {
       `SELECT COUNT_BIG(*) AS [value]
          FROM [dbo].[Vacation] AS vacation
          LEFT JOIN [dbo].[TimeSheetCode] AS timeSheetCode
-           ON timeSheetCode.[Id_CodeTimeSheet] = vacation.[Id_CodeTimeSheet]
+           ON timeSheetCode.[ID] = vacation.[Id_CodeTimeSheet]
         WHERE vacation.[Id_CodeTimeSheet] IS NOT NULL
-          AND timeSheetCode.[Id_CodeTimeSheet] IS NULL;`
+          AND timeSheetCode.[ID] IS NULL;`
     ),
     vacationEmployeeStartIndex: await scalar(
       `SELECT COUNT_BIG(*) AS [value]
@@ -227,6 +289,49 @@ async function main() {
           AND [is_unique] = 1
           AND [has_filter] = 1;`
     ),
+    chartOfAccountsMigrationIndexes: await scalar(
+      `SELECT COUNT_BIG(*) AS [value]
+         FROM sys.indexes
+        WHERE [object_id] = OBJECT_ID(N'dbo.ChartOfAccounts')
+          AND [name] IN (
+            N'UX_ChartOfAccounts_NewAccountCode',
+            N'IX_ChartOfAccounts_AccountGroupCode',
+            N'IX_ChartOfAccounts_IsActive',
+            N'IX_ChartOfAccounts_LegacyAcct'
+          )
+          AND [is_disabled] = 0;`
+    ),
+    accountMappingLocationAccessConstraint: await scalar(
+      `SELECT COUNT_BIG(*) AS [value]
+         FROM sys.check_constraints
+        WHERE [parent_object_id] = OBJECT_ID(N'dbo.EPSA_Department_ChartAccount')
+          AND [name] = N'CK_EPSA_Department_ChartAccount_LocationAccess'
+          AND [is_disabled] = 0
+          AND [is_not_trusted] = 0;`
+    ),
+    subLocationForeignKey: await scalar(
+      `SELECT COUNT_BIG(*) AS [value]
+         FROM sys.foreign_keys AS foreignKey
+         INNER JOIN sys.foreign_key_columns AS foreignKeyColumn
+           ON foreignKeyColumn.[constraint_object_id] = foreignKey.[object_id]
+        WHERE foreignKey.[parent_object_id] = OBJECT_ID(N'dbo.SubLocation')
+          AND foreignKey.[referenced_object_id] = OBJECT_ID(N'dbo.Location')
+          AND foreignKeyColumn.[parent_column_id] = COLUMNPROPERTY(
+            OBJECT_ID(N'dbo.SubLocation'), N'LocationId', N'ColumnId'
+          )
+          AND foreignKeyColumn.[referenced_column_id] = COLUMNPROPERTY(
+            OBJECT_ID(N'dbo.Location'), N'ID_Location', N'ColumnId'
+          )
+          AND foreignKey.[is_disabled] = 0
+          AND foreignKey.[is_not_trusted] = 0;`
+    ),
+    holidayMigrationIndexes: await scalar(
+      `SELECT COUNT_BIG(*) AS [value]
+         FROM sys.indexes
+        WHERE [object_id] = OBJECT_ID(N'dbo.Holidays')
+          AND [name] IN (N'IX_Holidays_HolidayDate', N'IX_Holidays_IsActive')
+          AND [is_disabled] = 0;`
+    ),
     trustedUsersPasswordConstraint: await scalar(
       `SELECT COUNT_BIG(*) AS [value]
          FROM sys.check_constraints
@@ -251,6 +356,7 @@ async function main() {
 
   const failures = [];
   if (missingTables.length) failures.push(`missing tables: ${missingTables.join(", ")}`);
+  if (missingColumns.length) failures.push(`missing columns: ${missingColumns.join(", ")}`);
   if (checks.jobs < 8) failures.push("fewer than 8 development jobs");
   if (checks.lineLevels < 8) failures.push("fewer than 8 line levels");
   if (checks.employees < 12) failures.push("fewer than 12 synthetic employees");
@@ -273,6 +379,10 @@ async function main() {
   if (checks.employeeDepartmentIndex !== 1) failures.push("employee department index is missing");
   if (checks.lineLevelIndex !== 1) failures.push("position line-level index is missing");
   if (checks.occupiedEmployeeUniqueIndex !== 1) failures.push("occupied employee unique index is missing");
+  if (checks.chartOfAccountsMigrationIndexes !== 4) failures.push("chart-of-accounts migration indexes are incomplete");
+  if (checks.accountMappingLocationAccessConstraint !== 1) failures.push("account-mapping location-access constraint is missing or untrusted");
+  if (checks.subLocationForeignKey !== 1) failures.push("sub-location foreign key is missing or untrusted");
+  if (checks.holidayMigrationIndexes !== 2) failures.push("holiday migration indexes are incomplete");
   if (checks.trustedUsersPasswordConstraint !== 1) failures.push("authentication password constraint is missing or untrusted");
   if (checks.developmentLogin !== 1) failures.push("development login is unavailable");
 
@@ -283,6 +393,7 @@ async function main() {
         host: process.env.DB_HOST,
         status: failures.length ? "FAILED" : "PASS",
         missingTables,
+        missingColumns,
         checks
       },
       null,

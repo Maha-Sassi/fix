@@ -11,6 +11,8 @@ export interface EntraClaims {
   name?: string;
   groups: string[];
   roles: string[];
+  amr?: unknown[];
+  acr?: string;
   aud: string;
   iss: string;
   exp: number;
@@ -32,6 +34,46 @@ const ENTRA_API_AUDIENCE = () => process.env.ENTRA_API_AUDIENCE || ENTRA_CLIENT_
 const ENTRA_ISSUER = () => requiredEnv("ENTRA_ISSUER");
 const ENTRA_JWKS_URI = () => requiredEnv("ENTRA_JWKS_URI");
 
+const resolveEntraUri = (value: string): string =>
+  value.replaceAll("{TENANT_ID}", ENTRA_TENANT_ID());
+
+const getAllowedIssuers = (tenantId: string): string[] => {
+  const configured = resolveEntraUri(ENTRA_ISSUER()).replace(/\/$/, "");
+  const candidates = [
+    configured,
+    `https://login.microsoftonline.com/${tenantId}/v2.0`,
+    `https://login.microsoftonline.com/${tenantId}/`,
+    `https://login.microsoftonline.com/${tenantId}`,
+    `https://sts.windows.net/${tenantId}/`,
+    `https://sts.windows.net/${tenantId}`
+  ];
+
+  return [...new Set(candidates.map((value) => value.replace(/\/$/, "")).concat(candidates))];
+};
+
+const isAllowedIssuer = (tokenIssuer: string, tenantId: string): boolean => {
+  const normalized = String(tokenIssuer || "").trim().replace(/\/$/, "");
+  const allowed = getAllowedIssuers(tenantId).map((value) => value.replace(/\/$/, ""));
+  return allowed.includes(normalized);
+};
+
+const getAllowedAudiences = (): [string, ...string[]] => {
+  const apiAudience = ENTRA_API_AUDIENCE();
+  const apiClientId = ENTRA_CLIENT_ID();
+  const audiences = [
+    ...new Set(
+      [apiAudience, apiClientId, `api://${apiClientId}`, `api://${apiClientId}/`].filter(Boolean)
+    )
+  ];
+
+  const firstAudience = audiences[0];
+  if (!firstAudience) {
+    throw new Error("At least one Entra API audience must be configured");
+  }
+
+  return [firstAudience, ...audiences.slice(1)];
+};
+
 let client: ReturnType<typeof jwksClient> | null = null;
 
 const getJwksClient = (): ReturnType<typeof jwksClient> => {
@@ -40,7 +82,7 @@ const getJwksClient = (): ReturnType<typeof jwksClient> => {
   }
 
   client = jwksClient({
-    jwksUri: ENTRA_JWKS_URI(),
+    jwksUri: resolveEntraUri(ENTRA_JWKS_URI()),
     cache: true,
     cacheMaxAge: 10 * 60 * 1000,
     rateLimit: true,
@@ -81,28 +123,45 @@ export const verifyEntraAccessToken = async (token: string): Promise<EntraClaims
     throw new Error("Access token is required");
   }
 
-  const { header } = parseTokenPayload(token);
+  const { header, payload: uncheckedPayload } = parseTokenPayload(token);
   if (!header.kid) {
     throw new Error("Token header is missing kid");
   }
 
   const key = await getSigningKey(header.kid);
-
-  const issuer = ENTRA_ISSUER().replace("{TENANT_ID}", ENTRA_TENANT_ID());
   const tenantId = ENTRA_TENANT_ID();
+  const allowedAudiences = getAllowedAudiences();
+
+  // Verify signature/expiry first. Issuer is checked manually because Entra may
+  // emit either v2.0 (`login.microsoftonline.com/.../v2.0`) or v1 (`sts.windows.net/.../`).
   const verified = jwt.verify(token, key, {
     algorithms: ["RS256"],
-    issuer,
-    audience: ENTRA_API_AUDIENCE()
+    audience: allowedAudiences,
+    clockTolerance: 5
   }) as JwtPayload;
 
+  const tokenIssuer = String(verified.iss || uncheckedPayload.iss || "");
+  if (!isAllowedIssuer(tokenIssuer, tenantId)) {
+    console.error("[AUTH][ENTRA_TOKEN] Invalid issuer", {
+      received: tokenIssuer,
+      expectedAnyOf: getAllowedIssuers(tenantId)
+    });
+    throw new Error(
+      `jwt issuer invalid. received: ${tokenIssuer || "(empty)"}; expected one of tenant issuers for ${tenantId}`
+    );
+  }
+
   const tokenAudience = String(verified.aud || "");
-  if (tokenAudience !== ENTRA_API_AUDIENCE() && tokenAudience !== ENTRA_CLIENT_ID()) {
+  if (!allowedAudiences.includes(tokenAudience)) {
+    console.error("[AUTH][ENTRA_TOKEN] Invalid audience", {
+      received: tokenAudience,
+      expectedAnyOf: allowedAudiences
+    });
     throw new Error("Token audience validation failed");
   }
 
   const tokenTid = String(verified.tid || "");
-  if (!tokenTid || tokenTid !== tenantId) {
+  if (!tokenTid || tokenTid.toLowerCase() !== tenantId.toLowerCase()) {
     throw new Error("Token tenant validation failed");
   }
 
@@ -110,6 +169,14 @@ export const verifyEntraAccessToken = async (token: string): Promise<EntraClaims
   if (!oid) {
     throw new Error("Token does not contain oid claim");
   }
+
+  console.info("[AUTH][ENTRA_TOKEN] Verified", {
+    iss: tokenIssuer,
+    aud: tokenAudience,
+    tid: tokenTid,
+    oid,
+    preferred_username: verified.preferred_username || null
+  });
 
   return {
     oid,
@@ -125,8 +192,10 @@ export const verifyEntraAccessToken = async (token: string): Promise<EntraClaims
     roles: Array.isArray(verified.roles)
       ? (verified.roles.filter((value): value is string => typeof value === "string") as string[])
       : [],
-    aud: String(verified.aud || ""),
-    iss: String(verified.iss || ""),
+    amr: Array.isArray(verified.amr) ? verified.amr : undefined,
+    acr: verified.acr as string | undefined,
+    aud: tokenAudience,
+    iss: tokenIssuer,
     exp: Number(verified.exp || 0),
     nbf: verified.nbf ? Number(verified.nbf) : undefined,
     hasGroupOverage: hasGroupOverage(verified),

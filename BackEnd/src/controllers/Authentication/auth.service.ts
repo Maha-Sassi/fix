@@ -247,9 +247,62 @@ const verifyAdPassword = async (
   throw new Error("Invalid username or password");
 };
 
+const AUTHENTICATOR_OK_AMR = new Set(["otp", "sms", "phone", "mfa"]);
+const WINDOWS_HELLO_AMR = new Set([
+  "ngcmfa",
+  "face",
+  "fingerprint",
+  "iris",
+  "wia",
+  "wiaormultiauthn",
+  "hello"
+]);
+
+const collectAmrValues = (claims: EntraClaims, idTokenPayload?: Record<string, unknown> | null): string[] => {
+  const values: string[] = [];
+  const pushAmr = (amr: unknown) => {
+    if (Array.isArray(amr)) {
+      amr.forEach((value) => values.push(String(value).toLowerCase()));
+    } else if (typeof amr === "string" && amr.trim()) {
+      values.push(amr.toLowerCase());
+    }
+  };
+
+  pushAmr(claims.amr);
+  pushAmr(idTokenPayload?.amr);
+  return [...new Set(values)];
+};
+
+const tokenSatisfiesAuthenticatorMfa = (
+  claims: EntraClaims,
+  idTokenPayload?: Record<string, unknown> | null
+): { ok: boolean; usedWindowsHello: boolean; hasAuthenticatorMethod: boolean; amrValues: string[] } => {
+  const amrValues = collectAmrValues(claims, idTokenPayload);
+  const usedWindowsHello = amrValues.some((value) => WINDOWS_HELLO_AMR.has(value));
+  const hasAuthenticatorMethod = amrValues.some((value) => AUTHENTICATOR_OK_AMR.has(value));
+  // Authenticator push/code is ok; Windows Hello is never "ok" by itself.
+  const ok = hasAuthenticatorMethod && !usedWindowsHello;
+  return { ok, usedWindowsHello, hasAuthenticatorMethod, amrValues };
+};
+
+const decodeJwtPayloadUnsafe = (token: string): Record<string, unknown> | null => {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) {
+      return null;
+    }
+    const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+    return JSON.parse(Buffer.from(padded, "base64").toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
 export const loginWithEntraToken = async (
   token: string,
-  requestInfo: RequestInfo
+  requestInfo: RequestInfo,
+  idToken?: string
 ): Promise<{
   user: Record<string, unknown>;
   roles: Array<Record<string, unknown>>;
@@ -258,58 +311,152 @@ export const loginWithEntraToken = async (
   refreshToken: string;
 }> => {
   const claims = await verifyEntraAccessToken(token);
+  const idTokenPayload = idToken ? decodeJwtPayloadUnsafe(idToken) : null;
+  const mfaResult = tokenSatisfiesAuthenticatorMfa(claims, idTokenPayload);
 
-  return sequelize.transaction(async (transaction: Transaction) => {
+  console.info("[AUTH][ENTRA_SYNC] Token verified", {
+    oid: claims.oid,
+    tid: claims.tid,
+    email: claims.email || claims.preferred_username || claims.upn || null,
+    name: claims.name || null,
+    groupClaims: claims.groups.length,
+    amr: mfaResult.amrValues
+  });
+
+  const requireEntraMfa =
+    String(process.env.REQUIRE_ENTRA_MFA || "true").toLowerCase() === "true" ||
+    (await getBooleanPolicy("REQUIRE_ENTRA_MFA", true));
+
+  // Block Windows Hello always when MFA is required.
+  // Accept Authenticator push/code (amr includes mfa/otp/sms).
+  const blockWindowsHello =
+    String(process.env.REQUIRE_ENTRA_BLOCK_WINDOWS_HELLO || "true").toLowerCase() === "true";
+
+  console.info("[AUTH][ENTRA_SYNC] Authenticator MFA check", {
+    requireEntraMfa,
+    blockWindowsHello,
+    mfaOk: mfaResult.ok,
+    usedWindowsHello: mfaResult.usedWindowsHello,
+    amr: mfaResult.amrValues,
+    hasIdToken: Boolean(idToken)
+  });
+
+  if (blockWindowsHello && mfaResult.usedWindowsHello) {
+    console.warn("[AUTH][ENTRA_SYNC] Windows Hello blocked", {
+      amr: mfaResult.amrValues
+    });
+    throw new Error(
+      "Windows Hello face/PIN is not allowed. Use Microsoft Authenticator (Approve or Enter code)."
+    );
+  }
+
+  const mfaSatisfied =
+    mfaResult.ok || (mfaResult.usedWindowsHello && !blockWindowsHello);
+
+  if (requireEntraMfa && !mfaSatisfied) {
+    console.warn("[AUTH][ENTRA_SYNC] Authenticator MFA required but not satisfied", {
+      amr: mfaResult.amrValues,
+      usedWindowsHello: mfaResult.usedWindowsHello
+    });
+    throw new Error(
+      "Microsoft Authenticator MFA is required. Approve the sign-in in Authenticator or enter the 6-digit code."
+    );
+  }
+
+  const synced = await sequelize.transaction(async (transaction: Transaction) => {
     const user = await findOrCreateUserFromEntraClaims(claims, transaction);
     ensureUserCanLogin(user);
+    console.info("[AUTH][ENTRA_SYNC] User synced", {
+      userId: user.Id,
+      username: user.Username,
+      email: user.Email,
+      authDomainId: user.AuthDomainId,
+      authProvider: user.AuthProvider
+    });
 
     const groupIds = await getGroupIdsFromTokenClaims(claims, token);
     if (user.AuthDomainId && groupIds.length) {
       await syncEntraGroupsToRoles(user.Id, user.AuthDomainId, groupIds, transaction);
+      console.info("[AUTH][ENTRA_SYNC] Groups synced to roles", {
+        userId: user.Id,
+        groupCount: groupIds.length
+      });
+    } else {
+      console.info("[AUTH][ENTRA_SYNC] No groups to sync", {
+        userId: user.Id,
+        authDomainId: user.AuthDomainId,
+        groupCount: groupIds.length
+      });
     }
 
     user.LastLoginAt = new Date();
     await user.save({ transaction });
 
-    const roles = await getUserRoles(user.Id);
-    const permissions = await getUserPermissions(user.Id);
-
     const refreshToken = createRefreshToken();
     const session = await createSession(user.Id, refreshToken, requestInfo, transaction);
 
+    return {
+      user,
+      sessionId: session.Id,
+      refreshToken,
+      groupCount: groupIds.length,
+      oid: claims.oid,
+      tid: claims.tid
+    };
+  });
+
+  // After commit: avoid lock/pool deadlocks with LoginAttempt/Audit FK checks.
+  try {
     await recordLoginAttempt({
-      userId: user.Id,
-      username: user.Username,
-      email: user.Email,
+      userId: synced.user.Id,
+      username: synced.user.Username,
+      email: synced.user.Email,
       authProvider: "SSO",
       isSuccessful: true,
       requestInfo
     });
+  } catch (error) {
+    console.warn("[AUTH][ENTRA_SYNC] recordLoginAttempt failed (non-blocking)", error);
+  }
 
+  try {
     await recordAudit({
-      actorUserId: user.Id,
+      actorUserId: synced.user.Id,
       action: "AUTH_SSO_LOGIN",
       module: "AUTH",
       entityName: "User",
-      entityId: String(user.Id),
+      entityId: String(synced.user.Id),
       status: "SUCCESS",
       newData: {
-        oid: claims.oid,
-        tid: claims.tid,
-        authDomainId: user.AuthDomainId,
-        groupCount: groupIds.length
+        oid: synced.oid,
+        tid: synced.tid,
+        authDomainId: synced.user.AuthDomainId,
+        groupCount: synced.groupCount
       },
       requestInfo
     });
+  } catch (error) {
+    console.warn("[AUTH][ENTRA_SYNC] recordAudit failed (non-blocking)", error);
+  }
 
-    return {
-      user: sanitizeUser(user),
-      roles: mapRoleDto(roles),
-      permissions: mapPermissionDto(permissions),
-      sessionId: session.Id,
-      refreshToken
-    };
+  const roles = await getUserRoles(synced.user.Id);
+  const permissions = await getUserPermissions(synced.user.Id);
+
+  console.info("[AUTH][ENTRA_SYNC] Session created", {
+    userId: synced.user.Id,
+    sessionId: synced.sessionId,
+    roles: roles.length,
+    permissions: permissions.length,
+    groupCount: synced.groupCount
   });
+
+  return {
+    user: sanitizeUser(synced.user),
+    roles: mapRoleDto(roles),
+    permissions: mapPermissionDto(permissions),
+    sessionId: synced.sessionId,
+    refreshToken: synced.refreshToken
+  };
 };
 
 export const getCurrentUserProfile = async (userId: number): Promise<{
@@ -523,12 +670,14 @@ export const localLogin = async (
     adUser.LastLoginAt = new Date();
     await adUser.save();
 
-    return sequelize.transaction(async (transaction: Transaction) => {
-      const refreshToken = createRefreshToken();
-      const session = await createSession(adUser.Id, refreshToken, requestInfo, transaction);
-
-      const roles = await getUserRoles(adUser.Id);
-      const permissions = await getUserPermissions(adUser.Id);
+    const refreshToken = createRefreshToken();
+    const session = await sequelize.transaction(async (transaction: Transaction) => {
+      const createdSession = await createSession(
+        adUser.Id,
+        refreshToken,
+        requestInfo,
+        transaction
+      );
 
       await recordLoginAttempt({
         userId: adUser.Id,
@@ -552,14 +701,19 @@ export const localLogin = async (
         requestInfo
       });
 
-      return {
-        user: sanitizeUser(adUser),
-        roles: mapRoleDto(roles),
-        permissions: mapPermissionDto(permissions),
-        sessionId: session.Id,
-        refreshToken
-      };
+      return createdSession;
     });
+
+    const roles = await getUserRoles(adUser.Id);
+    const permissions = await getUserPermissions(adUser.Id);
+
+    return {
+      user: sanitizeUser(adUser),
+      roles: mapRoleDto(roles),
+      permissions: mapPermissionDto(permissions),
+      sessionId: session.Id,
+      refreshToken
+    };
   }
 
   const localLoginEnabled = await getBooleanPolicy("LOCAL_LOGIN_ENABLED", true);
@@ -623,12 +777,9 @@ export const localLogin = async (
   user.LastLoginAt = new Date();
   await user.save();
 
-  return sequelize.transaction(async (transaction: Transaction) => {
-    const refreshToken = createRefreshToken();
-    const session = await createSession(user.Id, refreshToken, requestInfo, transaction);
-
-    const roles = await getUserRoles(user.Id);
-    const permissions = await getUserPermissions(user.Id);
+  const refreshToken = createRefreshToken();
+  const session = await sequelize.transaction(async (transaction: Transaction) => {
+    const createdSession = await createSession(user.Id, refreshToken, requestInfo, transaction);
 
     await recordLoginAttempt({
       userId: user.Id,
@@ -649,14 +800,19 @@ export const localLogin = async (
       requestInfo
     });
 
-    return {
-      user: sanitizeUser(user),
-      roles: mapRoleDto(roles),
-      permissions: mapPermissionDto(permissions),
-      sessionId: session.Id,
-      refreshToken
-    };
+    return createdSession;
   });
+
+  const roles = await getUserRoles(user.Id);
+  const permissions = await getUserPermissions(user.Id);
+
+  return {
+    user: sanitizeUser(user),
+    roles: mapRoleDto(roles),
+    permissions: mapPermissionDto(permissions),
+    sessionId: session.Id,
+    refreshToken
+  };
 };
 
 export const extractRequestInfo = (req: {

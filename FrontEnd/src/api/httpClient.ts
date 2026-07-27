@@ -28,7 +28,8 @@ const setAuthorization = (request: InternalAxiosRequestConfig): InternalAxiosReq
   }
 
   const requestUrl = String(request.url || "");
-  const shouldAttachSessionHeader = !requestUrl.includes("/auth/local-login");
+  const shouldAttachSessionHeader =
+    !requestUrl.includes("/auth/local-login") && !requestUrl.includes("/auth/sso/callback");
   const sessionId = sessionIdGetter?.();
   if (shouldAttachSessionHeader && sessionId) {
     request.headers["x-session-id"] = sessionId;
