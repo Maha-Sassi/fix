@@ -44,7 +44,6 @@ const dayFieldDefs = () => {
 
 export class TimeSheet
   extends Model<InferAttributes<TimeSheet>, InferCreationAttributes<TimeSheet>>
-  implements TimeSheetAttributes
 {
   declare Id: CreationOptional<number>;
   declare ID_Employee: number;

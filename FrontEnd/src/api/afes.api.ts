@@ -1,5 +1,6 @@
 import { httpClient } from "./httpClient";
-import type { ApiErrorResponse, ApiResponse } from "../types/api.types";
+import type { ApiResponse } from "../types/api.types";
+import type { ApiErrorResponse } from "../types/common.types";
 import type { AFE, AFEListResult, AFEPayload } from "../types/afe.types";
 import type { QueryParams } from "../types/api.types";
 

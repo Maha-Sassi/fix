@@ -129,7 +129,7 @@ export default function BankSerialChecksPage() {
       "bank-serial-checks",
       [
         { header: "ID", value: (row) => row.id },
-        { header: "Bank ID", value: (row) => row.bankId },
+        { header: "Bank ID", value: (row) => row.bankId ?? "" },
         { header: "Bank", value: (row) => row.bankLabel },
         { header: "From Check", value: (row) => row.fromCheck },
         { header: "To Check", value: (row) => row.toCheck },

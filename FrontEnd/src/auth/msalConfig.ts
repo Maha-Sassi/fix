@@ -46,12 +46,10 @@ const msalConfig: Configuration = {
     clientId: ENTRA_CLIENT_ID,
     authority: ENTRA_AUTHORITY,
     redirectUri: loginRedirectUri,
-    postLogoutRedirectUri: loginRedirectUri,
-    navigateToLoginRequestUrl: false
+    postLogoutRedirectUri: loginRedirectUri
   },
   cache: {
-    cacheLocation: "sessionStorage",
-    storeAuthStateInCookie: false
+    cacheLocation: "sessionStorage"
   }
 };
 
@@ -215,7 +213,9 @@ export const bootstrapMsal = async (): Promise<AuthenticationResult | null> => {
 
       let result: AuthenticationResult | null = null;
       try {
-        result = await msalInstance.handleRedirectPromise();
+        result = await msalInstance.handleRedirectPromise({
+          navigateToLoginRequestUrl: false
+        });
         if (result) {
           const amrValues = collectAmrValues(result.idToken, result.accessToken);
           console.info("[MSAL] Redirect login response received", {

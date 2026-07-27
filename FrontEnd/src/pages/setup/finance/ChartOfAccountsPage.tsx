@@ -502,7 +502,9 @@ export default function ChartOfAccountsPage() {
         sortable: false,
         filterable: false,
         renderCell: (params) => {
-          if (params.row.rowType !== "leaf") {
+          const row = params.row;
+
+          if (row.rowType !== "leaf") {
             return null;
           }
 
@@ -510,7 +512,7 @@ export default function ChartOfAccountsPage() {
             <IconButton
               size="small"
               aria-label="Edit chart of accounts"
-              onClick={() => openEditDialog(params.row)}
+              onClick={() => openEditDialog(row)}
             >
               <EditRoundedIcon fontSize="small" />
             </IconButton>

@@ -261,7 +261,7 @@ export default function BanksPage() {
         { header: "ID", value: (row) => row.id },
         { header: "Bank", value: (row) => row.bankName },
         { header: "Branch", value: (row) => row.branch },
-        { header: "Serial Number Id", value: (row) => row.serialNumId },
+        { header: "Serial Number Id", value: (row) => row.serialNumId ?? "" },
         { header: "GL Credit Account", value: (row) => row.glCreditAccount }
       ],
       rows
@@ -343,7 +343,9 @@ export default function BanksPage() {
         sortable: false,
         filterable: false,
         renderCell: (params) => {
-          if (params.row.rowType === "group") {
+          const row = params.row;
+
+          if (row.rowType === "group") {
             return null;
           }
 
@@ -352,14 +354,14 @@ export default function BanksPage() {
               <IconButton
                 size="small"
                 aria-label="Serial checks"
-                onClick={() => openSerialChecks(params.row)}
+                onClick={() => openSerialChecks(row)}
               >
                 <TagRoundedIcon fontSize="small" />
               </IconButton>
               <IconButton
                 size="small"
                 aria-label="Edit bank"
-                onClick={() => openEditDialog(params.row)}
+                onClick={() => openEditDialog(row)}
               >
                 <EditRoundedIcon fontSize="small" />
               </IconButton>

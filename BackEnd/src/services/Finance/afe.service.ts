@@ -448,10 +448,10 @@ export const updateAFEStatus = async (id: number, body: AFEStatusPayload) => {
   }
 
   const updates: Partial<AFEAttributes> = {};
-  if (payload.IsActive !== undefined) {
+  if (typeof payload.IsActive === "boolean") {
     updates.IsActive = payload.IsActive;
   }
-  if (payload.Status !== undefined) {
+  if (typeof payload.Status === "string") {
     updates.Status = payload.Status;
   }
 

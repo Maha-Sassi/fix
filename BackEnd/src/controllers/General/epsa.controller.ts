@@ -1,4 +1,4 @@
-import { QueryTypes } from "sequelize";
+import { QueryTypes, type Sequelize } from "sequelize";
 import { Epsa, sequelize } from "../../model/General";
 import {
   EpsaPayload,
@@ -26,6 +26,8 @@ type EpsaRow = {
   PC: number | null;
   EPSAType: string | null;
 };
+
+const database = sequelize as Sequelize;
 
 const pickEpsaType = (row: Record<string, unknown>): string | null => {
   const value =
@@ -55,7 +57,7 @@ export const listEpsas = async (req: RequestLike, res: ResponseLike, next: NextL
   try {
     const search = req.query?.search?.trim();
 
-    const rows = await sequelize.query<Record<string, unknown>>(
+    const rows = await database.query<Record<string, unknown>>(
       `
         SELECT
           [Id],
@@ -84,7 +86,7 @@ export const listEpsas = async (req: RequestLike, res: ResponseLike, next: NextL
 
 export const getEpsaById = async (req: RequestLike, res: ResponseLike, next: NextLike) => {
   try {
-    const rows = await sequelize.query<Record<string, unknown>>(
+    const rows = await database.query<Record<string, unknown>>(
       `
         SELECT
           [Id],

@@ -57,14 +57,21 @@ const isAllowedIssuer = (tokenIssuer: string, tenantId: string): boolean => {
   return allowed.includes(normalized);
 };
 
-const getAllowedAudiences = (): string[] => {
+const getAllowedAudiences = (): [string, ...string[]] => {
   const apiAudience = ENTRA_API_AUDIENCE();
   const apiClientId = ENTRA_CLIENT_ID();
-  return [
+  const audiences = [
     ...new Set(
       [apiAudience, apiClientId, `api://${apiClientId}`, `api://${apiClientId}/`].filter(Boolean)
     )
   ];
+
+  const firstAudience = audiences[0];
+  if (!firstAudience) {
+    throw new Error("At least one Entra API audience must be configured");
+  }
+
+  return [firstAudience, ...audiences.slice(1)];
 };
 
 let client: ReturnType<typeof jwksClient> | null = null;

@@ -109,10 +109,10 @@ export const createCoaAccountGroup = async (
 
     const now = new Date();
     const row = await CoaAccountGroup.create({
-      ...(payload as never),
+      ...payload,
       CreatedAt: now,
       UpdatedAt: now
-    });
+    } as never);
 
     return res.status(201).json({ success: true, data: row });
   } catch (error) {
@@ -155,9 +155,9 @@ export const updateCoaAccountGroup = async (
     }
 
     await row.update({
-      ...(payload as never),
+      ...payload,
       UpdatedAt: new Date()
-    });
+    } as never);
 
     return res.status(200).json({ success: true, data: row });
   } catch (error) {

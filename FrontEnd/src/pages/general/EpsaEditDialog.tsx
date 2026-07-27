@@ -28,7 +28,7 @@ const optionalPercentage = z.preprocess(
   },
   z.union([
     z.coerce
-      .number({ invalid_type_error: "Enter a valid percentage" })
+      .number({ error: "Enter a valid percentage" })
       .min(0, "Must be between 0 and 100")
       .max(100, "Must be between 0 and 100"),
     z.null()
@@ -45,7 +45,8 @@ const schema = z.object({
   )
 });
 
-type EpsaFormValues = z.infer<typeof schema>;
+type EpsaFormInput = z.input<typeof schema>;
+type EpsaFormValues = z.output<typeof schema>;
 
 export interface EpsaEditTarget {
   id: number;
@@ -88,7 +89,7 @@ export const EpsaEditDialog = ({
     handleSubmit,
     reset,
     formState: { errors }
-  } = useForm<EpsaFormValues>({
+  } = useForm<EpsaFormInput, unknown, EpsaFormValues>({
     resolver: zodResolver(schema),
     defaultValues: emptyValues
   });

@@ -242,10 +242,10 @@ export const createChartOfAccounts = async (
 
     const now = new Date();
     const row = await ChartOfAccounts.create({
-      ...(payload as never),
+      ...payload,
       CreatedAt: now,
       UpdatedAt: now
-    });
+    } as never);
 
     const warning = buildTypeClassWarning(payload);
     return res.status(201).json({
@@ -315,11 +315,11 @@ export const updateChartOfAccounts = async (
     }
 
     await row.update({
-      ...(payload as never),
+      ...payload,
       LegacyAcct: row.LegacyAcct,
       LegacyDescription: row.LegacyDescription,
       UpdatedAt: new Date()
-    });
+    } as never);
 
     const warning = buildTypeClassWarning(payload);
     return res.status(200).json({

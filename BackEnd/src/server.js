@@ -29,6 +29,11 @@ const afeRoutes = require("./routes/Finance/afe.routes.ts").default;
 const timeSheetCodeRoutes = require("./routes/HR/timeSheetCode.routes.ts").default;
 const holidayRoutes = require("./routes/HR/holiday.routes.ts").default;
 const timesheetRoutes = require("./routes/HR/timesheet.routes.ts").default;
+const employeeRoutes = require("./routes/Ellabib/employee.routes.ts").default;
+const organizationRoutes = require("./routes/Ellabib/organization.routes.ts").default;
+const reportRoutes = require("./routes/Ellabib/report.routes.ts").default;
+const positionRoutes = require("./routes/Ellabib/position.routes.ts").default;
+const jobRoutes = require("./routes/Ellabib/job.routes.ts").default;
 const { errorHandler } = require("./middleware/errorHandler.ts");
 
 const app = express();
@@ -112,23 +117,18 @@ async function addMissingUsersColumns(missingColumns) {
 }
 
 async function getUsersPasswordConstraint() {
-  const queryInterface = sequelize.getQueryInterface();
+  const [constraints] = await sequelize.query(`
+    SELECT
+      [name] AS [constraintName],
+      [definition],
+      [is_disabled] AS [isDisabled],
+      [is_not_trusted] AS [isNotTrusted]
+    FROM sys.check_constraints
+    WHERE [parent_object_id] = OBJECT_ID(N'dbo.Users')
+      AND [name] = N'CK_Users_Password_By_Provider';
+  `);
 
-  if (typeof queryInterface.showConstraint !== "function") {
-    return null;
-  }
-
-  const constraints = await queryInterface.showConstraint({
-    tableName: "Users",
-    schema: "dbo"
-  });
-
-  const passwordConstraint = Array.isArray(constraints)
-    ? constraints.find(
-        (constraint) =>
-          String(constraint.constraintName || "") === "CK_Users_Password_By_Provider"
-      )
-    : null;
+  const passwordConstraint = Array.isArray(constraints) ? constraints[0] : null;
 
   if (!passwordConstraint) {
     return null;
@@ -136,24 +136,31 @@ async function getUsersPasswordConstraint() {
 
   return {
     name: String(passwordConstraint.constraintName || ""),
-    definition: String(passwordConstraint.definition || passwordConstraint.constraintCondition || "")
+    definition: String(passwordConstraint.definition || ""),
+    isDisabled: Boolean(passwordConstraint.isDisabled),
+    isNotTrusted: Boolean(passwordConstraint.isNotTrusted)
   };
 }
 
 const isExpectedUsersPasswordConstraint = (definition) => {
-  const normalized = String(definition || "").replace(/\s+/g, " ").toUpperCase();
+  const normalized = String(definition || "")
+    .replace(/[\[\]()]/g, "")
+    .replace(/\bN'/gi, "'")
+    .replace(/\s+/g, "")
+    .toUpperCase();
   return (
-    normalized.includes("AUTHPROVIDER IN ('AD', 'LDAP', 'SSO')") &&
-    normalized.includes("PASSWORDHASH IS NULL") &&
-    normalized.includes("AUTHPROVIDER = 'LOCAL'") &&
-    normalized.includes("PASSWORDHASH IS NOT NULL")
+    normalized.includes("AUTHPROVIDERIN('AD','LDAP','SSO')ANDPASSWORDHASHISNULL") &&
+    normalized.includes("AUTHPROVIDER='LOCAL'ANDPASSWORDHASHISNOTNULL")
   );
 };
 
 async function ensureUsersPasswordConstraint(autoSync) {
   const constraint = await getUsersPasswordConstraint();
   const hasExpectedConstraint =
-    constraint && isExpectedUsersPasswordConstraint(constraint.definition);
+    constraint &&
+    !constraint.isDisabled &&
+    !constraint.isNotTrusted &&
+    isExpectedUsersPasswordConstraint(constraint.definition);
 
   if (hasExpectedConstraint) {
     return;
@@ -246,10 +253,21 @@ async function ensureAuthSchema() {
 }
 
 async function ensureDefaultAdUser() {
-  const defaultEmail = "zied.hasni@harouge.com";
-  const defaultUsername = "zied.hasni@harouge.com";
-  const defaultSamAccountName = "z_hasni";
-  const defaultDomain = "HOO-PDC.vebalibya.local";
+  const defaultEmail = String(
+    process.env.DEV_LOGIN_EMAIL || "zied.hasni@harouge.com"
+  )
+    .trim()
+    .toLowerCase();
+  const defaultUsername = defaultEmail;
+  const defaultSamAccountName = String(
+    process.env.DEV_LOGIN_SAM_ACCOUNT_NAME || "z_hasni"
+  ).trim();
+  const defaultDomain = String(
+    process.env.DEV_LOGIN_DOMAIN || "HOO-PDC.vebalibya.local"
+  ).trim();
+  const defaultDisplayName = String(
+    process.env.DEV_LOGIN_DISPLAY_NAME || "Zied Hasni"
+  ).trim();
 
   const existing = await User.findOne({
     where: {
@@ -292,7 +310,7 @@ async function ensureDefaultAdUser() {
   await User.create({
     Username: defaultUsername,
     Email: defaultEmail,
-    DisplayName: "Zied Hasni",
+    DisplayName: defaultDisplayName,
     AuthProvider: "AD",
     DomainName: defaultDomain,
     SamAccountName: defaultSamAccountName,
@@ -350,6 +368,11 @@ app.use(afeRoutes);
 app.use(timeSheetCodeRoutes);
 app.use(holidayRoutes);
 app.use(timesheetRoutes);
+app.use(employeeRoutes);
+app.use(organizationRoutes);
+app.use(reportRoutes);
+app.use(jobRoutes);
+app.use(positionRoutes);
 app.use(errorHandler);
 
 async function bootstrap() {

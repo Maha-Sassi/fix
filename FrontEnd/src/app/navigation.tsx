@@ -26,6 +26,11 @@ import PaymentsRoundedIcon from "@mui/icons-material/PaymentsRounded";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import ExitToAppRoundedIcon from "@mui/icons-material/ExitToAppRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import AssessmentRoundedIcon from "@mui/icons-material/AssessmentRounded";
+import BusinessCenterRoundedIcon from "@mui/icons-material/BusinessCenterRounded";
+import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
+import MenuBookRoundedIcon from "@mui/icons-material/MenuBookRounded";
+import WorkRoundedIcon from "@mui/icons-material/WorkRounded";
 import type { Navigation } from "@toolpad/core/AppProvider";
 
 export interface NavPermissionItem {
@@ -192,6 +197,26 @@ export const navigation: Navigation = [
           }
         ]
       }
+    ]
+  },
+  { kind: "header", title: "ELLABIB" },
+  {
+    segment: "ellabib/employees",
+    title: "Employees",
+    icon: <BusinessCenterRoundedIcon />,
+    children: [
+      { segment: "employees-list", title: "Employees List", icon: <BadgeRoundedIcon /> }
+    ]
+  },
+  { segment: "ellabib/hr-dashboard", title: "HR Dashboard", icon: <DashboardRoundedIcon /> },
+  { segment: "ellabib/reports", title: "Reports", icon: <AssessmentRoundedIcon /> },
+  {
+    segment: "ellabib/jobs",
+    title: "Jobs",
+    icon: <WorkRoundedIcon />,
+    children: [
+      { segment: "catalog", title: "Job Catalog", icon: <MenuBookRoundedIcon /> },
+      { segment: "positions", title: "Positions", icon: <AccountTreeRoundedIcon /> }
     ]
   }
 ];

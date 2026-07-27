@@ -33,7 +33,8 @@ const schema = z.object({
   glCreditAccount: z.string().trim().max(50).optional()
 });
 
-type BankFormValues = z.infer<typeof schema>;
+type BankFormInput = z.input<typeof schema>;
+type BankFormValues = z.output<typeof schema>;
 
 export interface BankEditTarget {
   id: number;
@@ -78,7 +79,7 @@ export const BankEditDialog = ({ open, mode, bank, onClose, onSaved }: BankEditD
     handleSubmit,
     reset,
     formState: { errors }
-  } = useForm<BankFormValues>({
+  } = useForm<BankFormInput, unknown, BankFormValues>({
     resolver: zodResolver(schema),
     defaultValues: emptyValues
   });

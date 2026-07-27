@@ -1,6 +1,6 @@
 import { httpClient } from "./httpClient";
 import type { ApiListResponse, ApiResponse, QueryParams } from "../types/api.types";
-import type { Department } from "../types/department.types";
+import type { Department, DepartmentHierarchyLeader } from "../types/department.types";
 
 export const departmentsApi = {
   list: async (params?: QueryParams) => {
@@ -9,6 +9,13 @@ export const departmentsApi = {
   },
   getById: async (id: string) => {
     const response = await httpClient.get<ApiResponse<Department>>(`/departments/${id}`);
+    return response.data;
+  },
+  getHierarchyLeaders: async (ids: number[]) => {
+    const response = await httpClient.get<ApiResponse<DepartmentHierarchyLeader[]>>(
+      "/departments/hierarchy-leaders",
+      { params: { ids: ids.join(",") } }
+    );
     return response.data;
   },
   create: async (payload: Partial<Department>) => httpClient.post("/departments", payload),

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { createBrowserRouter, Navigate, type RouteObject } from "react-router-dom";
 import App from "../App";
 import LoginPage from "../pages/LoginPage";
@@ -37,6 +38,12 @@ import AFEsPage from "../pages/afe/AFEsPage";
 import HumanResourcesPage from "../pages/hr/HumanResourcesPage";
 import HumanResourcesModulePage from "../pages/hr/HumanResourcesModulePage";
 import TimesheetsPage from "../pages/hr/TimesheetsPage";
+import EmployeesPage from "../pages/ellabib/EmployeesPage";
+import EmployeeProfilePage from "../pages/ellabib/EmployeeProfilePage";
+import HRDashboardPage from "../pages/ellabib/HRDashboardPage";
+import ReportsPage from "../pages/ellabib/ReportsPage";
+import { LazyJobCatalogPage, LazyJobProfilePage, LazyPositionsPage } from "../pages/ellabib/EllabibLazyCatalogPages";
+import { LoadingScreen } from "../components/LoadingScreen";
 import { PermissionGuard } from "../auth/PermissionGuard";
 
 const routes: RouteObject[] = [
@@ -229,6 +236,35 @@ const routes: RouteObject[] = [
       { path: "setup/general/location", element: <LocationPage /> },
       { path: "setup/general/departments", element: <DepartmentsPage /> },
       { path: "setup/general/epsas", element: <EpsasPage /> },
+      { path: "ellabib/employees/employees-list", element: <EmployeesPage /> },
+      { path: "ellabib/employees/employee-profile/:employeeId", element: <EmployeeProfilePage /> },
+      { path: "ellabib/hr-dashboard", element: <HRDashboardPage /> },
+      { path: "ellabib/reports", element: <ReportsPage /> },
+      { path: "ellabib/jobs", element: <Navigate to="/ellabib/jobs/catalog" replace /> },
+      {
+        path: "ellabib/jobs/catalog",
+        element: (
+          <Suspense fallback={<LoadingScreen message="Loading job catalog..." />}>
+            <LazyJobCatalogPage />
+          </Suspense>
+        )
+      },
+      {
+        path: "ellabib/jobs/catalog/:jobId",
+        element: (
+          <Suspense fallback={<LoadingScreen message="Loading job profile..." />}>
+            <LazyJobProfilePage />
+          </Suspense>
+        )
+      },
+      {
+        path: "ellabib/jobs/positions/:positionId?",
+        element: (
+          <Suspense fallback={<LoadingScreen message="Loading positions..." />}>
+            <LazyPositionsPage />
+          </Suspense>
+        )
+      },
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> }
     ]

@@ -800,5 +800,3 @@ const miniStatusSx = {
   fontWeight: 850,
   lineHeight: 1,
 };
-
-
