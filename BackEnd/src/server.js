@@ -34,6 +34,17 @@ const organizationRoutes = require("./routes/Ellabib/organization.routes.ts").de
 const reportRoutes = require("./routes/Ellabib/report.routes.ts").default;
 const positionRoutes = require("./routes/Ellabib/position.routes.ts").default;
 const jobRoutes = require("./routes/Ellabib/job.routes.ts").default;
+const transactionTypeRoutes = require("./routes/General/transactionType.routes.ts").default;
+const actionRoutes = require("./routes/General/action.routes.ts").default;
+const workflowSetupRoutes = require("./routes/General/workflowSetup.routes.ts").default;
+
+const lineLevelRoutes =require("./routes/General/lineLevel.routes.ts").default;
+
+
+
+
+
+
 const { errorHandler } = require("./middleware/errorHandler.ts");
 
 const app = express();
@@ -323,7 +334,7 @@ async function ensureDefaultAdUser() {
 
   console.log(`Default AD user created: ${defaultEmail}`);
 }
-
+ 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin) {
@@ -373,6 +384,11 @@ app.use(organizationRoutes);
 app.use(reportRoutes);
 app.use(jobRoutes);
 app.use(positionRoutes);
+app.use(transactionTypeRoutes);
+app.use(actionRoutes);
+
+app.use(workflowSetupRoutes);
+app.use(lineLevelRoutes);
 app.use(errorHandler);
 
 async function bootstrap() {

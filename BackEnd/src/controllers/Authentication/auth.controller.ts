@@ -172,6 +172,7 @@ export const localLoginHandler = async (
     const email = String(req.body?.email || req.body?.username || "").trim().toLowerCase();
     const requestedConnection = String(req.body?.connection || "AD").toUpperCase();
     const connection = "AD";
+   //const connection = "LOCAL";
     const domain = String(req.body?.domain || "").trim() || null;
     const requestInfo = extractRequestInfo(req);
 

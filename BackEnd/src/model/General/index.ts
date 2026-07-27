@@ -4,11 +4,13 @@ import { initDepartmentModel, Department } from "./Department";
 import { initEpsaModel, Epsa } from "./Epsa";
 import { initLocationModel, Location } from "./Location";
 import { initSubLocationModel, SubLocation } from "./SubLocation";
+import { initWorkflowSetupModel, WorkflowSetup } from "./WorkflowSetup";
 
 initLocationModel(sequelize);
 initSubLocationModel(sequelize);
 initDepartmentModel(sequelize);
 initEpsaModel(sequelize);
+initWorkflowSetupModel(sequelize);
 
 SubLocation.belongsTo(Location, {
 	foreignKey: "LocationId",
@@ -22,4 +24,4 @@ Location.hasMany(SubLocation, {
 	as: "SubLocations"
 });
 
-export { sequelize, Department, Epsa, Location, SubLocation };
+export { sequelize, Department, Epsa, Location, SubLocation, WorkflowSetup };

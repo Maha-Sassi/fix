@@ -26,6 +26,11 @@ import ApiClientsPage from "../pages/apiClients/ApiClientsPage";
 import LocationPage from "../pages/general/LocationPage";
 import DepartmentsPage from "../pages/general/DepartmentsPage";
 import EpsasPage from "../pages/general/EpsasPage";
+import MahaSassiPage from "../pages/general/MahaSassiPage";
+import TransactionTypeFormPage from "../pages/general/TransactionTypeFormPage";
+import AddInvoicesPage from "../pages/general/AddInvoicesPage";
+import WorkflowSetupPage from "../pages/general/WorkflowSetupPage";
+import WorkflowSetupFormPage from "../pages/general/WorkflowSetupFormPage";
 import BanksPage from "../pages/setup/finance/BanksPage";
 import BankGeneralsPage from "../pages/setup/finance/BankGeneralsPage";
 import BankSerialChecksPage from "../pages/setup/finance/BankSerialChecksPage";
@@ -236,6 +241,13 @@ const routes: RouteObject[] = [
       { path: "setup/general/location", element: <LocationPage /> },
       { path: "setup/general/departments", element: <DepartmentsPage /> },
       { path: "setup/general/epsas", element: <EpsasPage /> },
+      { path: "setup/general/mha/transaction-types", element: <MahaSassiPage /> },
+      { path: "setup/general/mha/transaction-types/new", element: <TransactionTypeFormPage /> },
+      { path: "setup/general/mha/transaction-types/:id/edit", element: <TransactionTypeFormPage /> },
+      { path: "setup/general/mha/workflow-setup", element: <WorkflowSetupPage /> },
+      { path: "setup/general/mha/workflow-setup/new", element: <WorkflowSetupFormPage /> },
+      { path: "setup/general/mha/workflow-setup/:id", element: <WorkflowSetupFormPage /> },
+      { path: "setup/general/mha/invoices", element: <AddInvoicesPage /> },
       { path: "ellabib/employees/employees-list", element: <EmployeesPage /> },
       { path: "ellabib/employees/employee-profile/:employeeId", element: <EmployeeProfilePage /> },
       { path: "ellabib/hr-dashboard", element: <HRDashboardPage /> },

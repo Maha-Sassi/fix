@@ -191,6 +191,28 @@ export const navigation: Navigation = [
             icon: <ApartmentRoundedIcon />
           },
           {
+            segment: "mha",
+            title: "MHA",
+            icon: <AssignmentRoundedIcon />,
+            children: [
+              {
+                segment: "transaction-types",
+                title: "Transaction Types",
+                icon: <ListAltRoundedIcon />
+              },
+              {
+                segment: "workflow-setup",
+                title: "Workflow Setup",
+                icon: <ListAltRoundedIcon />
+              },
+              {
+                segment: "invoices",
+                title: "Invoices",
+                icon: <PaymentsRoundedIcon />
+              }
+            ]
+          },
+          {
             segment: "users",
             title: "Users",
             icon: <GroupRoundedIcon />
