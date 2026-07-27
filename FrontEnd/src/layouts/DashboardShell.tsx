@@ -1,122 +1,144 @@
-import { Box, Button, Typography } from "@mui/material";
-import type { PropsWithChildren } from "react";
-import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
+import { Box } from "@mui/material";
 import { AppProvider } from "@toolpad/core/AppProvider";
-import { DashboardLayout } from "@toolpad/core/DashboardLayout";
-import { PageContainer } from "@toolpad/core/PageContainer";
 import type { Navigation, Router } from "@toolpad/core/AppProvider";
-import { useMemo } from "react";
-import { APP_NAME } from "../app/constants";
+import { PageContainer } from "@toolpad/core/PageContainer";
+import { useMemo, useState, type PropsWithChildren } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { navigation, navPermissions } from "../app/navigation";
 import { createImsAppTheme } from "../app/theme";
-import { DashboardThemeToggle } from "../components/DashboardThemeToggle";
 import { useAuth } from "../auth/useAuth";
+import {
+  AppSidebar,
+  SIDEBAR_COMPACT_WIDTH,
+  SIDEBAR_EXPANDED_WIDTH,
+  SIDEBAR_HEADER_HEIGHT,
+  SIDEBAR_TRANSITION
+} from "./AppSidebar";
 
-const AppTitle = () => (
-  <Box component={RouterLink} to="/dashboard" sx={{ display: "flex", alignItems: "center", gap: 1, textDecoration: "none" }}>
-    <Box component="img" src="/logo.png" alt="IMS" sx={{ width: 40, height: 40 }} />
-    <Typography color="text.primary" fontWeight={700}>
-      {APP_NAME}
-    </Typography>
-  </Box>
-);
+const EmptyPageHeader = () => null;
 
 const filterNavigation = (items: Navigation, permissions: string[]): Navigation =>
-  items
-    .map((item) => {
-      if (item.kind && item.kind !== "page") return item;
-      const segment = item.segment ?? "";
-      const path = `/${segment}`;
-      const permissionConfig = navPermissions.find((entry) => entry.path === path);
-      if (!permissionConfig?.permissions?.length) {
-        return item;
-      }
-      const allowed = permissionConfig.requireAll
+  items.flatMap((item) => {
+    if (item.kind && item.kind !== "page") return [item];
+
+    const segment = item.segment ?? "";
+    const path = `/${segment}`;
+    const permissionConfig = navPermissions.find((entry) => entry.path === path);
+    const allowed = !permissionConfig?.permissions?.length
+      ? true
+      : permissionConfig.requireAll
         ? permissionConfig.permissions.every((permission) => permissions.includes(permission))
         : permissionConfig.permissions.some((permission) => permissions.includes(permission));
-      return allowed ? item : null;
-    }).filter(Boolean) as Navigation;
+
+    if (!allowed) return [];
+
+    return [
+      {
+        ...item,
+        children: item.children ? filterNavigation(item.children, permissions) : undefined
+      }
+    ];
+  });
 
 export const DashboardShell = ({ children }: PropsWithChildren) => {
   const location = useLocation();
   const navigate = useNavigate();
   const theme = useMemo(() => createImsAppTheme(), []);
   const { user, roles, permissions, logout } = useAuth();
-  const isFullWidthGeneralPage =
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const isEmployeesListPage = location.pathname === "/ellabib/employees/employees-list";
+  const isEmployeeProfilePage = location.pathname.startsWith("/ellabib/employees/employee-profile/");
+  const isHrDashboardPage = location.pathname === "/ellabib/hr-dashboard";
+  const isReportsPage = location.pathname === "/ellabib/reports";
+  const isJobsPage = location.pathname.startsWith("/ellabib/jobs");
+  const isEllabibDataPage = isEmployeesListPage || isEmployeeProfilePage || isHrDashboardPage || isReportsPage || isJobsPage;
+  const isFullWidthDataPage =
     location.pathname === "/setup/general/location" ||
-    location.pathname === "/setup/general/departments";
+    location.pathname === "/setup/general/departments" ||
+    isEllabibDataPage;
   const isDepartmentsPage = location.pathname === "/setup/general/departments";
 
-  const router: Router = {
-    pathname: location.pathname,
-    searchParams: new URLSearchParams(location.search),
-    navigate: (to) => {
-      const url = typeof to === "string" ? to : to.toString();
-      navigate(url);
-    }
-  };
+  const router: Router = useMemo(
+    () => ({
+      pathname: location.pathname,
+      searchParams: new URLSearchParams(location.search),
+      navigate: (to) => navigate(typeof to === "string" ? to : to.toString())
+    }),
+    [location.pathname, location.search, navigate]
+  );
 
-  const filteredNavigation = filterNavigation(navigation, permissions);
+  const filteredNavigation = useMemo(
+    () => filterNavigation(navigation, permissions),
+    [permissions]
+  );
+  const sidebarWidth = sidebarCollapsed ? SIDEBAR_COMPACT_WIDTH : SIDEBAR_EXPANDED_WIDTH;
 
   return (
     <AppProvider
       theme={theme}
       navigation={filteredNavigation}
       router={router}
-      branding={{
-        title: APP_NAME,
-        logo: <AppTitle />, 
-        homeUrl: "/dashboard"
-      }}
-      session={{
-        user: {
-          name: user?.displayName,
-          email: user?.email
-        }
-      }}
-      authentication={{
-        signIn: () => navigate("/login"),
-        signOut: () => void logout()
-      }}
+      branding={{ title: "IMS", homeUrl: "/dashboard" }}
+      session={{ user: { name: user?.displayName, email: user?.email } }}
+      authentication={{ signIn: () => navigate("/login"), signOut: () => void logout() }}
     >
-      <DashboardLayout
-        slots={{
-          appTitle: AppTitle,
-          toolbarActions: () => <DashboardThemeToggle />,
-          sidebarFooter: () => (
-            <Box sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: "divider" }}>
-              <Typography variant="body2" fontWeight={600} noWrap>
-                {user?.displayName ?? "Unknown User"}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }} noWrap>
-                {roles.join(", ") || "No role"}
-              </Typography>
-              <Button fullWidth variant="outlined" color="secondary" onClick={() => void logout()}>
-                Logout
-              </Button>
-            </Box>
-          )
+      <Box
+        sx={{
+          minHeight: "100vh",
+          bgcolor: "background.default",
+          "--app-sidebar-header-height": `${SIDEBAR_HEADER_HEIGHT}px`
         }}
       >
-        <PageContainer
-          maxWidth={isFullWidthGeneralPage ? false : "lg"}
-          sx={
-            isDepartmentsPage
-              ? {
-                  "& .MuiPageContainer-header": {
-                    position: "sticky",
-                    top: 0,
-                    zIndex: 6,
-                    pb: 1,
-                    bgcolor: "background.default"
-                  }
-                }
-              : undefined
-          }
+        <AppSidebar
+          navigation={filteredNavigation}
+          pathname={location.pathname}
+          displayName={user?.displayName ?? "Zied Hasni"}
+          roles={roles}
+          collapsed={sidebarCollapsed}
+          mobileOpen={mobileSidebarOpen}
+          onCollapsedChange={setSidebarCollapsed}
+          onMobileOpenChange={setMobileSidebarOpen}
+          onNavigate={navigate}
+          onLogout={() => void logout()}
+        />
+
+        <Box
+          component="main"
+          sx={{
+            minWidth: 0,
+            width: { xs: "100%", md: `calc(100% - ${sidebarWidth}px)` },
+            minHeight: "100vh",
+            ml: { xs: 0, md: `${sidebarWidth}px` },
+            pt: { xs: 6.5, md: 0 },
+            bgcolor: "background.default",
+            transition: `margin-left ${SIDEBAR_TRANSITION}, width ${SIDEBAR_TRANSITION}`
+          }}
         >
-          {children}
-        </PageContainer>
-      </DashboardLayout>
+          <PageContainer
+            maxWidth={isFullWidthDataPage ? false : "lg"}
+            slots={isEllabibDataPage ? { header: EmptyPageHeader } : undefined}
+            sx={
+              isEllabibDataPage
+                ? { pt: 0, pb: 1, "& > .MuiStack-root": { my: 0, gap: 0 } }
+                : isDepartmentsPage
+                  ? {
+                      "& .MuiPageContainer-header": {
+                        position: "sticky",
+                        top: 0,
+                        zIndex: 6,
+                        pb: 1,
+                        bgcolor: "background.default"
+                      }
+                    }
+                  : undefined
+            }
+          >
+            {children}
+          </PageContainer>
+        </Box>
+      </Box>
     </AppProvider>
   );
 };

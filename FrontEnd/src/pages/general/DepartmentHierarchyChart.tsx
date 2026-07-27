@@ -19,7 +19,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { DepartmentEditTarget } from "./DepartmentEditDialog";
 
 export type DepartmentTreeNode = {
@@ -27,9 +27,50 @@ export type DepartmentTreeNode = {
   children: DepartmentTreeNode[];
 };
 
+export type HierarchyPresentation = {
+  title: string;
+  helperText: string;
+  overviewLabel: string;
+  itemSingular: string;
+  itemPlural: string;
+  sidebarDescription: string;
+  emptyMessage: string;
+  fallbackName: string;
+  fallbackSecondaryName: string;
+  actionTooltip: string;
+  secondaryDirection: "ltr" | "rtl";
+  typeLabels: Record<string, string>;
+};
+
+type HierarchyPresentationOverrides = Partial<
+  Omit<HierarchyPresentation, "typeLabels">
+> & {
+  typeLabels?: Record<string, string>;
+};
+
+const defaultHierarchyPresentation: HierarchyPresentation = {
+  title: "Department Hierarchy",
+  helperText: "Double-click a card to edit its department",
+  overviewLabel: "Organization Overview",
+  itemSingular: "Department",
+  itemPlural: "departments",
+  sidebarDescription:
+    "Use the list to switch between the overview and detailed department pages.",
+  emptyMessage: "No hierarchy data available",
+  fallbackName: "Unnamed Department",
+  fallbackSecondaryName: "بدون اسم",
+  actionTooltip: "Edit department",
+  secondaryDirection: "rtl",
+  typeLabels: {},
+};
+
+const HierarchyPresentationContext = createContext(
+  defaultHierarchyPresentation,
+);
 type DepartmentHierarchyChartProps = {
   nodes: DepartmentTreeNode[];
   onEdit: (department: DepartmentEditTarget) => void;
+  presentation?: HierarchyPresentationOverrides;
 };
 
 type HierarchyColor = {
@@ -486,11 +527,22 @@ const createAdaptiveLayoutPlan = (
 export function DepartmentHierarchyChart({
   nodes,
   onEdit,
+  presentation,
 }: DepartmentHierarchyChartProps) {
   const [zoom, setZoom] = useState(1);
   const [activePageId, setActivePageId] = useState("overview");
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
-
+  const hierarchyPresentation = useMemo<HierarchyPresentation>(
+    () => ({
+      ...defaultHierarchyPresentation,
+      ...presentation,
+      typeLabels: {
+        ...defaultHierarchyPresentation.typeLabels,
+        ...presentation?.typeLabels,
+      },
+    }),
+    [presentation],
+  );
   const zoomIn = () => {
     setZoom((current) =>
       Math.min(Number((current + ZOOM_STEP).toFixed(1)), MAX_ZOOM),
@@ -520,7 +572,7 @@ export function DepartmentHierarchyChart({
       label:
         node.row.departmentNameEnglish?.trim() ||
         node.row.departmentNameArabic?.trim() ||
-        `Department ${node.row.id}`,
+        `${hierarchyPresentation.itemSingular} ${node.row.id}`,
       nodes: filterTreeByDepartmentTypes([node], detailDepartmentTypes),
       rootLevel: 2,
       allowedDepartmentTypes: detailDepartmentTypes,
@@ -529,14 +581,14 @@ export function DepartmentHierarchyChart({
     return [
       {
         id: "overview",
-        label: "Organization Overview",
+        label: hierarchyPresentation.overviewLabel,
         nodes: overviewNodes,
         rootLevel: 0,
         allowedDepartmentTypes: overviewDepartmentTypes,
       },
       ...detailPages,
     ];
-  }, [nodes]);
+  }, [hierarchyPresentation.itemSingular, hierarchyPresentation.overviewLabel, nodes]);
 
   useEffect(() => {
     const activePageStillExists = pages.some(
@@ -561,10 +613,11 @@ export function DepartmentHierarchyChart({
     : SIDEBAR_COLLAPSED_WIDTH;
 
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        height: "calc(100vh - 180px)",
+    <HierarchyPresentationContext.Provider value={hierarchyPresentation}>
+      <Paper
+        elevation={0}
+        sx={{
+          height: "calc(100vh - 180px)",
         minHeight: 620,
         border: "1px solid #cbd8e5",
         borderRadius: 3,
@@ -613,14 +666,14 @@ export function DepartmentHierarchyChart({
                 letterSpacing: "-0.01em",
               }}
             >
-              Department Hierarchy
+              {hierarchyPresentation.title}
             </Typography>
 
             <Typography
               variant="caption"
               sx={{ color: "#6b7f93", fontWeight: 500 }}
             >
-              Double-click a card to edit its department
+              {hierarchyPresentation.helperText}
             </Typography>
           </Box>
         </Stack>
@@ -653,7 +706,7 @@ export function DepartmentHierarchyChart({
           <Chip
             size="small"
             variant="outlined"
-            label={`${activeNodeCount} departments`}
+            label={`${activeNodeCount} ${hierarchyPresentation.itemPlural}`}
             sx={{
               height: 27,
               borderColor: "#d3dfeb",
@@ -891,7 +944,7 @@ export function DepartmentHierarchyChart({
                     {sidebarExpanded ? (
                       <ListItemText
                         primary={page.label}
-                        secondary={`${itemCount} departments`}
+                        secondary={`${itemCount} ${hierarchyPresentation.itemPlural}`}
                         primaryTypographyProps={{
                           noWrap: true,
                           sx: {
@@ -928,8 +981,7 @@ export function DepartmentHierarchyChart({
                 variant="caption"
                 sx={{ color: "#71869a", fontSize: 9.5, lineHeight: 1.35 }}
               >
-                Use the list to switch between the overview and detailed
-                department pages.
+                {hierarchyPresentation.sidebarDescription}
               </Typography>
             </Box>
           ) : null}
@@ -1016,14 +1068,15 @@ export function DepartmentHierarchyChart({
                   sx={{ fontSize: 44, color: "#9fb0c0" }}
                 />
                 <Typography sx={{ color: "#60778c", fontWeight: 800 }}>
-                  No hierarchy data available
+                  {hierarchyPresentation.emptyMessage}
                 </Typography>
               </Stack>
             </Box>
           )}
         </Box>
       </Box>
-    </Paper>
+      </Paper>
+    </HierarchyPresentationContext.Provider>
   );
 }
 
@@ -1045,6 +1098,7 @@ function AdaptiveA3LandscapeHierarchyPage({
   );
 
   const rootLayoutMode = getAdaptiveForestLayoutMode(page.nodes, plan);
+  const hierarchyPresentation = useContext(HierarchyPresentationContext);
 
   return (
     <Box
@@ -1139,7 +1193,7 @@ function AdaptiveA3LandscapeHierarchyPage({
             <Stack direction="row" alignItems="center" spacing={0.65}>
               <Chip
                 size="small"
-                label={`${plan.totalNodes} departments`}
+                label={`${plan.totalNodes} ${hierarchyPresentation.itemPlural}`}
                 sx={a3HeaderChipSx}
               />
 
@@ -1436,13 +1490,20 @@ function DepartmentNodeCard({
   layoutMode,
   onEdit,
 }: DepartmentNodeCardProps) {
+  const hierarchyPresentation = useContext(HierarchyPresentationContext);
   const color = getHierarchyColor(department.departmentType);
   const isLightText = color.text === "#ffffff";
+  const typeLabel =
+    hierarchyPresentation.typeLabels[department.departmentType] ??
+    department.departmentType ??
+    hierarchyPresentation.itemSingular;
 
   const englishName =
-    department.departmentNameEnglish?.trim() || "Unnamed Department";
+    department.departmentNameEnglish?.trim() || hierarchyPresentation.fallbackName;
 
-  const arabicName = department.departmentNameArabic?.trim() || "بدون اسم";
+  const arabicName =
+    department.departmentNameArabic?.trim() ||
+    hierarchyPresentation.fallbackSecondaryName;
 
   const displayLevel = visualLevel ?? level;
   const adaptiveCardSize = getAdaptiveCardSize(displayLevel);
@@ -1528,10 +1589,10 @@ function DepartmentNodeCard({
             letterSpacing: "0.025em",
           }}
         >
-          {department.departmentType || "Department"} · ID {department.id}
+          {typeLabel} · ID {department.id}
         </Typography>
 
-        <Tooltip title="Edit department">
+        <Tooltip title={hierarchyPresentation.actionTooltip}>
           <IconButton
             size="small"
             onClick={(event) => {
@@ -1587,7 +1648,7 @@ function DepartmentNodeCard({
       </Typography>
 
       <Typography
-        dir="rtl"
+        dir={hierarchyPresentation.secondaryDirection}
         sx={{
           mt: 0.25,
           px: 0.3,
